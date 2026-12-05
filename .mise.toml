@@ -1,0 +1,10 @@
+# Local Go toolchain, pinned to the minor version `go.mod` asks for (CI reads the
+# same directive with `go-version-file: go.mod`).
+#
+# Why not the global `go = "latest"`: a newer toolchain than the module's breaks
+# the local gate. golangci-lint cannot decode a newer toolchain's export data, so
+# `make lint` dies with "could not import time (... export data version 5 is
+# greater than maximum supported version 4)", which reads like a code defect.
+# vroom pins golangci-lint v2.13.2 in the Makefile; that version needs a 1.26 toolchain.
+[tools]
+go = "1.26"

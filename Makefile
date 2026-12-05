@@ -1,9 +1,10 @@
-.PHONY: build install test lint check run clean mutate mutate-diff coverage coverage-check
+.PHONY: build install test lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 INSTALL_DIR := $(HOME)/.local/bin
 GOLANGCI_LINT_VERSION := v2.13.2
+GOVULNCHECK_VERSION := v1.1.4
 MUTATE_BASE ?= main
 
 # Mutation gate scope, read by scripts/mutate.sh (a second hardcoded copy is one more
@@ -18,8 +19,20 @@ MUTATE_EXCLUDE ?= (\.worktrees/|internal/testutil/)
 #     binario sale sin procedencia y sin error.
 # Un binario sin sello es indistinguible de uno viejo, y quien ejecuta
 # ~/.local/bin/vroom no tiene forma de saber que revision esta probando.
+#
+# The artifact goes to bin/vroom, the repo-local, gitignored path that CI builds,
+# smokes and uploads; install only copies that file.
+# Toolchain: every Go invocation below runs through the project one, resolved by
+# "mise which go", which honours this directory's .mise.toml even when mise's shims
+# are not first in PATH (this machine puts the static installs/ dirs in front of
+# them). GOROOT is cleared because a stale one can disagree with the binary.
+# Override with: make GO=/path/to/go
+GO_BIN ?= $(shell mise which go 2>/dev/null || command -v go)
+GO     ?= env -u GOROOT $(GO_BIN)
+
 build:
-	go build -buildvcs=true $(LDFLAGS) -o .local/bin/vroom ./cmd/vroom
+	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
+	@echo "built bin/vroom ($(VERSION))"
 
 # El binario desplegado se verifica contra el HEAD desde el que se compilo. No
 # se exige compilar desde el checkout principal: un binario con el sello del
@@ -29,29 +42,72 @@ build:
 # notara: el deploy corrio contra un arbol que aun no era el que se iba a
 # mergear, y no habia nada que lo dijera.
 install: build
-	@mv -f .local/bin/vroom $(INSTALL_DIR)/vroom.tmp && mv -f $(INSTALL_DIR)/vroom.tmp $(INSTALL_DIR)/vroom
+	@install -d $(INSTALL_DIR)
+	@install -m 0755 bin/vroom $(INSTALL_DIR)/vroom.tmp && mv -f $(INSTALL_DIR)/vroom.tmp $(INSTALL_DIR)/vroom
 	@want=$$(git rev-parse HEAD); \
 	 got=$$(go version -m $(INSTALL_DIR)/vroom 2>/dev/null | sed -n 's/.*vcs\.revision=//p'); \
 	 if [ "$$got" != "$$want" ]; then \
 	   echo "install: ABORTADO — el binario no lleva la revision recien compilada." >&2; \
 	   echo "  revision compilada: $$want" >&2; \
-	   echo "  revision estampada: $${got:-<ninguna: el binario no fue compilado con -buildvcs=true>}" >&2; \
+	   echo "  revision estampada: ${got:-<ninguna: el binario no fue compilado con -buildvcs=true>}" >&2; \
 	   echo "  Sin sello, esto es indistinguible de un binario viejo. No se deploya." >&2; \
 	   exit 1; \
 	 fi; \
 	 mod=$$(go version -m $(INSTALL_DIR)/vroom 2>/dev/null | sed -n 's/.*vcs\.modified=//p'); \
-	 echo "install: $(INSTALL_DIR)/vroom -> $$want$${mod:+ (arbol modificado: $$mod)}"
+	 echo "install: $(INSTALL_DIR)/vroom -> $$want${mod:+ (arbol modificado: $$mod)}"
 
 run:
-	go run ./cmd/vroom
+	$(GO) run ./cmd/vroom
 
 test:
-	go test -race -count=1 -cover ./...
+	$(GO) test -race -count=1 -cover ./...
 
 lint:
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
-check: build lint test
+# Dependency vulnerability scan, pinned like the linter. CI runs it as part of Lint;
+# it is deliberately NOT part of `check`: it needs the network and the vuln database.
+vuln:
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
+# Acceptance stage on the built artifact. Never compiles anything itself.
+smoke: build
+	@scripts/smoke.sh bin/vroom
+
+# One-shot local gate: build + lint + the whole suite + acceptance smoke.
+check: build lint test smoke
+	$(GO) build ./...
+
+# The local mirror of the CI commit stage, meant to run BEFORE the push leaves.
+#
+# Same stages, same order as .github/workflows/ci.yml: build the artifact, lint, run
+# the whole suite ONCE with the race detector and an atomic coverage profile (so
+# there is no second test run for coverage), smoke the built binary, then gate the
+# diff coverage. If this is green locally, the push should be green; a red one is
+# cheaper here than in CI and never reaches main.
+#
+# Deliberately NOT included: `mutate` (25m in CI, run it manually with
+# `make mutate-diff` when the change touches logic worth attacking) and `vuln`
+# (network + the whole database).
+pre-push:
+	@echo "==> build"
+	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
+	$(GO) build ./...
+	@echo "==> lint"
+	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+	@echo "==> test (race + coverage profile)"
+	$(GO) test -race -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./...
+	@echo "==> acceptance smoke"
+	@scripts/smoke.sh bin/vroom
+	@echo "==> coverage gate"
+	@scripts/diff-coverage.sh "$(COVER_PROFILE)" "$(MUTATE_BASE)"
+	@echo "pre-push green: commit stage + acceptance + coverage"
+
+# Versioned hooks, installed per clone. `but commit` does not fire pre-commit and
+# `jj git push` fires neither: CI stays the authority either way.
+hooks:
+	git config core.hooksPath .githooks
+	@echo "hooks: core.hooksPath=.githooks"
 
 mutate:
 	@scripts/mutate.sh --run
@@ -62,11 +118,16 @@ mutate-diff:
 COVER_PROFILE ?= coverage.out
 
 coverage: ## Coverage profile of the whole suite
-	@go test -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./... > /dev/null
+	@$(GO) test -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./... > /dev/null
 	@echo "profile: $(COVER_PROFILE)"
 
-coverage-check: coverage ## Gate: this change's DIFF at 100%, and the total against scripts/coverage-floor
+coverage-check: coverage ## Gate: this change's DIFF at 100% (the total is printed, never enforced)
 	@scripts/diff-coverage.sh "$(COVER_PROFILE)" "$(MUTATE_BASE)"
 
+# Block until the CI verdict of the current branch (or a given PR) is known:
+# 0 green, 1 red, 2 could not watch. Meant to run as a background job.
+watch-ci:
+	@scripts/watch-ci.sh $(ARGS)
+
 clean:
-	rm -rf .local/bin/
+	rm -rf bin/
