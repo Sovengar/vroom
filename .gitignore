@@ -9,10 +9,20 @@ node_modules/
 # Go
 *.test
 *.out
+*.prof
+go.work
+go.work.sum
 
 # IDE
 .idea/
 .vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
 
 # Worktrees de Worktrunk (wt): el worktree-path del config global es
 # relativo, asi que caen dentro del repo en .worktrees/.
@@ -21,6 +31,7 @@ node_modules/
 # Mutation testing (gremlins)
 report.json
 .gremlins*
+
 # Local Pi runtime state
 .atl/
 
