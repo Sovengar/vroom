@@ -163,7 +163,10 @@ README badge reports `passing` (the badge caches for a few seconds).
 - **`make pre-push`** — the commit stage in the same order as `ci.yml`
   (build → compile gate → lint → suite **once** with `-race` and the coverage
   profile → smoke → diff coverage). Use it before a push.
-- **`make hooks`** — `git config core.hooksPath .githooks`. `.githooks/pre-commit`
+- **`make init`** — one idempotent setup for a fresh clone: hook wiring plus a
+  check for `git`, `go`, `jq` and the `fd` runtime dependency. The logic lives
+  in `scripts/init.sh`.
+- **`make hooks`** — just `git config core.hooksPath .githooks`. `.githooks/pre-commit`
   is seconds (gofmt on staged files + `go vet`); `.githooks/pre-push` is opt-in
   per clone (`git config hooks.prepush true`, or `PREPUSH=1 git push` once) and
   calls `make pre-push`, never a second list of checks. `but commit` does not fire

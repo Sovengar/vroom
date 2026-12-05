@@ -1,4 +1,4 @@
-.PHONY: build install test lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
+.PHONY: all build install uninstall init test lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
@@ -6,6 +6,8 @@ INSTALL_DIR := $(HOME)/.local/bin
 GOLANGCI_LINT_VERSION := v2.13.2
 GOVULNCHECK_VERSION := v1.1.4
 MUTATE_BASE ?= main
+
+all: build test
 
 # Mutation gate scope, read by scripts/mutate.sh (a second hardcoded copy is one more
 # thing that can drift from what `make mutate` actually runs). The alternation MUST stay
@@ -56,6 +58,10 @@ install: build
 	 mod=$$(go version -m $(INSTALL_DIR)/vroom 2>/dev/null | sed -n 's/.*vcs\.modified=//p'); \
 	 echo "install: $(INSTALL_DIR)/vroom -> $$want${mod:+ (arbol modificado: $$mod)}"
 
+uninstall:
+	@rm -f $(INSTALL_DIR)/vroom
+	@echo "uninstall: removed $(INSTALL_DIR)/vroom"
+
 run:
 	$(GO) run ./cmd/vroom
 
@@ -102,6 +108,11 @@ pre-push:
 	@echo "==> coverage gate"
 	@scripts/diff-coverage.sh "$(COVER_PROFILE)" "$(MUTATE_BASE)"
 	@echo "pre-push green: commit stage + acceptance + coverage"
+
+# One idempotent setup for a fresh clone: hook wiring plus the tool check. The
+# logic lives in scripts/init.sh, never in the Makefile.
+init:
+	@scripts/init.sh
 
 # Versioned hooks, installed per clone. `but commit` does not fire pre-commit and
 # `jj git push` fires neither: CI stays the authority either way.
