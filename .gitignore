@@ -28,3 +28,6 @@ report.json
 .mutation-run.log
 .mutation-scope.txt
 .mutation-budget.txt
+
+# Local review-tool state (tuicr/hunk sessions)
+.review/
