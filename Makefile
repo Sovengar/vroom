@@ -37,15 +37,10 @@ GO     ?= env -u GOROOT $(GO_BIN)
 # gets named before the linter's slower failure, and a linter or network break cannot
 # hide it. Untracked and tracked files both, minus what .gitignore excludes
 # (.worktrees/ included).
-FMT_FILES := $(shell git ls-files -co --exclude-standard '*.go')
+# Formatting only: no network, no typecheck. The logic lives in scripts/fmt-check.sh so
+# that check, pre-push and CI run the same code and no copy can drift.
 fmt-check:
-	@bad="$$(gofmt -l $(FMT_FILES))"; \
-	 if [ -n "$$bad" ]; then \
-	   echo "fmt-check: gofmt needed on:" >&2; \
-	   echo "$$bad" >&2; \
-	   exit 1; \
-	 fi; \
-	 echo "fmt-check: clean"
+	@scripts/fmt-check.sh
 
 build:
 	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
@@ -112,7 +107,7 @@ check: fmt-check build lint test smoke
 # (network + the whole database).
 pre-push:
 	@echo "==> fmt-check"
-	@$(MAKE) --no-print-directory fmt-check
+	@scripts/fmt-check.sh
 	@echo "==> build"
 	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
 	$(GO) build ./...
