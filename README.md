@@ -511,7 +511,7 @@ on reopen it re-attaches to state and verifies processes with PID-reuse protecti
 ## Development
 
 ```bash
-make check           # build + lint + test + acceptance smoke: the local Lint/Test gate
+make check           # fmt-check + build + lint + test + acceptance smoke: the local Lint/Test gate
 make pre-push        # the CI commit stage, same stages and order (Mutation: make mutate-diff)
 make init            # fresh clone: .githooks wiring + tool check (git, go, jq, fd)
 make hooks           # versioned .githooks (pre-commit: seconds; pre-push: opt-in)

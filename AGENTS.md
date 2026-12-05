@@ -48,9 +48,15 @@ the only stage gated by the event (`if: pull_request && !draft`). `concurrency`
 groups by **branch** (`head_ref || ref`), so the push event and the PR event of the
 same branch cancel each other; `main` is exempt from cancellation.
 
-- **`Lint`**: `make lint` → golangci-lint **v2.13.2** (pinned in the `Makefile`;
-  the enabled set is the family's `.golangci.yml`), then `make vuln` →
-  govulncheck **v1.1.4**, also pinned there.
+- **`Lint`**: `make fmt-check` first (one second, no network, no typecheck),
+  then `make lint` → golangci-lint **v2.13.2** (pinned in the `Makefile`; the
+  enabled set is the family's `.golangci.yml`). Formatting is a separate command
+  so a broken format is named before the linter can fail for an unrelated reason,
+  and a toolchain break cannot hide it.
+- **`Vuln`**: `make vuln` → govulncheck **v1.1.4** (pinned in the `Makefile`),
+  in its **own job and not a required check**: it reaches the vulnerability database
+  over the network, and a database outage must not red the gate nor hide the format
+  result.
 - **`Test`**, in this order (cost order, fail fast):
   1. **fd**: the scanner prefers `fd --hidden` and the scanner tests assume it
      exists. The runner has none (Debian ships `fdfind`), so a pinned static musl
@@ -158,10 +164,10 @@ README badge reports `passing` (the badge caches for a few seconds).
 
 ### Local parity
 
-- **`make check`** — build + lint + the whole suite + acceptance smoke. The
+- **`make check`** — fmt-check + build + lint + the whole suite + acceptance smoke. The
   minimum before answering.
 - **`make pre-push`** — the commit stage in the same order as `ci.yml`
-  (build → compile gate → lint → suite **once** with `-race` and the coverage
+  (fmt-check → build → compile gate → lint → suite **once** with `-race` and the coverage
   profile → smoke → diff coverage). Use it before a push.
 - **`make init`** — one idempotent setup for a fresh clone: hook wiring plus a
   check for `git`, `go`, `jq` and the `fd` runtime dependency. The logic lives

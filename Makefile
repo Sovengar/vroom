@@ -1,4 +1,4 @@
-.PHONY: all build install uninstall init test lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
+.PHONY: all build install uninstall init test fmt-check lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
@@ -31,6 +31,21 @@ MUTATE_EXCLUDE ?= (\.worktrees/|internal/testutil/)
 # Override with: make GO=/path/to/go
 GO_BIN ?= $(shell mise which go 2>/dev/null || command -v go)
 GO     ?= env -u GOROOT $(GO_BIN)
+
+# Formatting only: no network, no typecheck, no module download. Answers in about a
+# second, which is why it runs FIRST in check, pre-push and CI: a formatting break
+# gets named before the linter's slower failure, and a linter or network break cannot
+# hide it. Untracked and tracked files both, minus what .gitignore excludes
+# (.worktrees/ included).
+FMT_FILES := $(shell git ls-files -co --exclude-standard '*.go')
+fmt-check:
+	@bad="$$(gofmt -l $(FMT_FILES))"; \
+	 if [ -n "$$bad" ]; then \
+	   echo "fmt-check: gofmt needed on:" >&2; \
+	   echo "$$bad" >&2; \
+	   exit 1; \
+	 fi; \
+	 echo "fmt-check: clean"
 
 build:
 	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
@@ -81,7 +96,7 @@ smoke: build
 	@scripts/smoke.sh bin/vroom
 
 # One-shot local gate: build + lint + the whole suite + acceptance smoke.
-check: build lint test smoke
+check: fmt-check build lint test smoke
 	$(GO) build ./...
 
 # The local mirror of the CI commit stage, meant to run BEFORE the push leaves.
@@ -96,6 +111,8 @@ check: build lint test smoke
 # `make mutate-diff` when the change touches logic worth attacking) and `vuln`
 # (network + the whole database).
 pre-push:
+	@echo "==> fmt-check"
+	@$(MAKE) --no-print-directory fmt-check
 	@echo "==> build"
 	$(GO) build -buildvcs=true $(LDFLAGS) -o bin/vroom ./cmd/vroom
 	$(GO) build ./...
