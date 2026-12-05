@@ -49,7 +49,7 @@ groups by **branch** (`head_ref || ref`), so the push event and the PR event of 
 same branch cancel each other; `main` is exempt from cancellation.
 
 - **`Lint`**: `make lint` → golangci-lint **v2.13.2** (pinned in the `Makefile`;
-  no `.golangci.yml`, so the default set runs), then `make vuln` →
+  the enabled set is the family's `.golangci.yml`), then `make vuln` →
   govulncheck **v1.1.4**, also pinned there.
 - **`Test`**, in this order (cost order, fail fast):
   1. **fd**: the scanner prefers `fd --hidden` and the scanner tests assume it
