@@ -1,0 +1,13 @@
+#!/bin/sh
+# Seconds, not minutes: formatting and vet only. The slow stages (race suite,
+# smoke, coverage, mutation) belong to the pre-push hook.
+set -e
+staged="$(git diff --cached --name-only --diff-filter=ACM -- '*.go')"
+[ -z "$staged" ] && exit 0
+unformatted="$(gofmt -l $staged)"
+if [ -n "$unformatted" ]; then
+  echo "pre-commit: gofmt needed on:" >&2
+  echo "$unformatted" >&2
+  exit 1
+fi
+go vet ./...

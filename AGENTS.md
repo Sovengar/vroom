@@ -36,34 +36,41 @@ exist for them.
 
 ## CI and `main` protection
 
-Two workflows, three required checks: `Lint`, `Test` and `Mutation`. Neither
-workflow uses `paths` filters (a skipped workflow leaves its required checks
-stuck pending and blocks every PR that skips it).
+One workflow, three required checks: `Lint`, `Test` and `Mutation`. No `paths`
+filters (a skipped workflow leaves its required checks stuck pending and blocks
+every PR that skips it).
 
-### `CI` (`.github/workflows/ci.yml`) — every PR, and pushes to `main`
+### `CI` (`.github/workflows/ci.yml`) — every branch push, every PR
 
-The gate. `Mutation` is a job of this file: `Lint` ∥ `Test`, the `Integration`
-job for the real-portless E2E tests, plus the mutation job on PRs.
+The only CI file. `on: push: branches: ['**']` plus `pull_request`, so a commit
+pushed to a branch with no PR gets the same signal as one with a PR; `Mutation` is
+the only stage gated by the event (`if: pull_request && !draft`). `concurrency`
+groups by **branch** (`head_ref || ref`), so the push event and the PR event of the
+same branch cancel each other; `main` is exempt from cancellation.
 
 - **`Lint`**: `make lint` → golangci-lint **v2.13.2** (pinned in the `Makefile`;
-  no `.golangci.yml`, so the default set runs).
-- **`Test`**:
-  1. **fd** first: the scanner prefers `fd --hidden` and the scanner tests
-     assume it exists (local `make test` takes it for granted). The runner has
-     none (Debian ships `fdfind`), so a pinned static musl build is cached with
-     `actions/cache` and verified against a self-pinned sha256 — never an apt
-     install, never a silent WalkDir fallback.
-  2. `go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...`
+  no `.golangci.yml`, so the default set runs), then `make vuln` →
+  govulncheck **v1.1.4**, also pinned there.
+- **`Test`**, in this order (cost order, fail fast):
+  1. **fd**: the scanner prefers `fd --hidden` and the scanner tests assume it
+     exists. The runner has none (Debian ships `fdfind`), so a pinned static musl
+     build is cached with `actions/cache` and verified against a self-pinned
+     sha256 — never an apt install, never a silent WalkDir fallback.
+  2. **`make build`** first: `bin/vroom`. Everything downstream tests that file,
+     so a green `Test` means the artifact works, not merely that the sources
+     compile.
+  3. `go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...`
      (the whole suite, no `-short`).
-  3. **`Coverage gate`** → `scripts/diff-coverage.sh`: the PR's **diff at 100%**
-     and the **total against `scripts/coverage-floor`** (100.00, can only go
-     up). The base is the explicit merge-base, hence `fetch-depth: 0`.
-
-### `CI fast` (`.github/workflows/ci-fast.yml`) — every commit on a branch
-
-Build + unit tests (fd included), no lint, no mutation. **Not required**: a red
-never blocks a merge and a green never authorises one. Its 10m ceiling is for a
-cold runner, not for the ~1m15s the suite takes warm.
+  4. **Acceptance smoke**: `scripts/smoke.sh bin/vroom` — the real binary in a
+     throwaway XDG tree: scan, build, start, read the state back from a separate
+     process, stop, and three error paths that must exit non-zero.
+  5. **Coverage gate** → `scripts/diff-coverage.sh`: the change's **diff at 100%**
+     against the merge-base (`fetch-depth: 0`). The project total is printed as
+     information; **there is no floor on it** (`scripts/coverage-floor` is gone on
+     purpose: it goes stale and fails green trees).
+  6. **Upload artifact** `vroom-bin` (`bin/vroom`), which `release.yml` promotes.
+- **`Integration`**: the real-portless E2E tests, with Node 24 and portless
+  pinned to **0.15.6**, run with `VROOM_PORTLESS_INTEGRATION_STRICT=1`.
 
 ### `Mutation` — a job of `ci.yml`, non-draft PRs only
 
@@ -109,30 +116,62 @@ required check.
 - **Files that make the gate possible** (all committed):
   `.mutation-allowlist` (survivors accepted **by line**; missing = red with the
   command to seed it), `.mutation-timeouts` (`<file> <ceiling>` for mutants that
-  expired and were never tested), `scripts/coverage-floor` (the total, ratchet),
-  `scripts/watchdog.sh` + `scripts/watchdog_test.sh` (vendored frozen copy) and
-  `scripts/mutate_test.sh` (the gate's red paths, ~1s, run as the `Shell suites`
-  CI step).
+  expired and were never tested), `scripts/watchdog.sh` + `scripts/watchdog_test.sh`
+  (vendored frozen copy) and `scripts/mutate_test.sh` (the gate's red paths, ~1s,
+  run as the `Shell suites` CI step).
 
-Rules for the `main` branch (ruleset **`protect-main`**, reproducible with
-`scripts/setup-repo-protection.sh`):
+### `Release` (`.github/workflows/release.yml`) — tag `v*` only
+
+The tag is the only trigger. The job **promotes** the artifact of the CI run of
+that commit (`gh run download … -n vroom-bin`) instead of rebuilding it, and
+refuses to publish when any of these is false:
+
+1. the tag is reachable from the default branch;
+2. no release with that name exists (published versions are immutable);
+3. a **successful** `CI` run exists for the tagged commit;
+4. the downloaded binary's `vcs.revision` equals the tagged commit.
+
+Then it packages `vroom_<tag>_linux_amd64.tar.gz` + `checksums.txt` and runs
+`gh release create --verify-tag --generate-notes`. Only linux/amd64 is published:
+it is the artifact CI tested. Other targets would be untested cross-builds and stay
+out until a per-target CI build exists.
+
+Rollback is `make install` from the previous tag's tarball; there is no server to
+redeploy and a published release is never rewritten. UAT/exploratory is the user
+running the TUI on the tagged binary — declared here, not automated.
+
+### Rules for the `main` branch
+
+Ruleset **`protect-main`**, reproducible with `scripts/setup-repo-protection.sh`:
 
 - Merge **only via PR**, with `Lint`, `Test` and `Mutation` green; force-push and
-  deletion of `main` blocked. `Build` is not a check anymore: it moved to the
-  advisory `CI fast`, so a required `Build` context would deadlock every PR.
+  deletion of `main` blocked. `Build` is **not** a check and must never become one:
+  it is a step of `Test` (a required context named after a job that does not exist
+  deadlocks every PR).
 - **Admin bypass** exists and is **deliberate** (approved by the user): an
   admin *could* push directly, but the working intention is always the
   PR path. No non-admin actor can do it.
 - `delete_branch_on_merge=true`: GitHub deletes the remote branch on merge.
 
-Before a merge: verify that the `push` workflow on `main` stayed green and that the
+Before a merge: verify that the `push` run on `main` stayed green and that the
 README badge reports `passing` (the badge caches for a few seconds).
 
-Local gate in a single command: **`make check`** (build + lint + test), the same
-trio that CI requires. Must exist in all repos of the family.
+### Local parity
+
+- **`make check`** — build + lint + the whole suite + acceptance smoke. The
+  minimum before answering.
+- **`make pre-push`** — the commit stage in the same order as `ci.yml`
+  (build → compile gate → lint → suite **once** with `-race` and the coverage
+  profile → smoke → diff coverage). Use it before a push.
+- **`make hooks`** — `git config core.hooksPath .githooks`. `.githooks/pre-commit`
+  is seconds (gofmt on staged files + `go vet`); `.githooks/pre-push` is opt-in
+  per clone (`git config hooks.prepush true`, or `PREPUSH=1 git push` once) and
+  calls `make pre-push`, never a second list of checks. `but commit` does not fire
+  pre-commit and CI is the authority either way.
 
 ### Waiting for CI
 
-To follow a PR's checks, wait with `gh run watch <run-id> --exit-status` (or
-`gh pr checks <n> --watch`). Never `sleep` + `gh pr checks`: runs go stale after
-a force-push and the id has to be asked for again.
+`make watch-ci` (or `scripts/watch-ci.sh [PR|branch]`) blocks until the forge
+reports a verdict: **0** green, **1** red (with `FAIL <check> <url>`), **2** could
+not watch. Run it as a background job — the notification is the verdict. Never
+`sleep` + `gh pr checks`: runs go stale after a force-push.

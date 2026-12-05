@@ -1,0 +1,22 @@
+#!/bin/sh
+# The CI commit stage, run locally before the push leaves the machine.
+#
+# OPT-IN on purpose. In a single-person repo, running the whole commit stage here
+# and then again in CI doubles the wait and buys nothing: CI is already the gate.
+# Enable it per clone when the round trip to CI is expensive enough to pay for:
+#
+#   git config hooks.prepush true     # enable for this clone
+#   git config hooks.prepush false    # disable again (default)
+#   PREPUSH=1 git push                # run it once, without changing the config
+#
+# The stage itself lives in 'make pre-push'; this hook only decides whether to run
+# it, so local and CI can never drift.
+set -e
+
+enabled="$(git config --get hooks.prepush || true)"
+if [ "$enabled" = "true" ] || [ "${PREPUSH:-0}" = "1" ]; then
+  exec make pre-push
+fi
+
+echo "pre-push: skipped (opt-in: 'git config hooks.prepush true')"
+exit 0

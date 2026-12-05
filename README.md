@@ -45,7 +45,7 @@ on its bottom-right border).
 ## Installation
 
 ```bash
-go build -o ~/.local/bin/vroom ./cmd/vroom
+make install    # builds bin/vroom and copies it to ~/.local/bin, verifying the revision stamp
 ```
 
 **Runtime dependency:** [fd](https://github.com/sharkdp/fd) (>= v8.0)
@@ -511,7 +511,10 @@ on reopen it re-attaches to state and verifies processes with PID-reuse protecti
 ## Development
 
 ```bash
-make check           # build + lint + test: the local Lint/Test gate (Mutation: make mutate-diff)
+make check           # build + lint + test + acceptance smoke: the local Lint/Test gate
+make pre-push        # the CI commit stage, same stages and order (Mutation: make mutate-diff)
+make hooks           # versioned .githooks (pre-commit: seconds; pre-push: opt-in)
+make watch-ci        # block until the forge reports the verdict: 0 green, 1 red, 2 cannot watch
 
 go test ./...        # unit + integration (the real-portless tests skip)
 go vet ./...
