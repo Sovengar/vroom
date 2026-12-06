@@ -2,9 +2,14 @@ name: CI
 
 # ONE pipeline for every commit, whatever the hosting thinks a "PR" is.
 #
-# Every branch push runs the commit stage (Lint, Test and the acceptance smoke on
-# the built artifact). A PR adds Mutation on top: it is the only stage too slow to
-# run on a bare branch push, and a draft PR is not ready for it yet.
+# Every branch push runs the commit stage (Lint and Test). A PR adds Mutation on top:
+# it is the only stage too slow to run on a bare branch push, and a draft PR is not
+# ready for it yet.
+#
+# Scope of the Test job: UNIT tests, with `-short`, and nothing that touches real
+# infrastructure. A real portless proxy, a real HTTP answer and the acceptance smoke
+# of the built binary are CD's job (release.yml runs scripts/cd-infra.sh before
+# anything is published): a red in CI must name a broken unit, not a busy port.
 #
 # There is no second "fast" workflow: a push to a branch with no PR must get the
 # same signal as a push to a branch with one. Required check contexts are Lint,
@@ -102,17 +107,13 @@ jobs:
       # means the artifact works, not merely that the sources compile.
       - name: Build artifact
         run: make build
-      # Same test set as `make test` (`go test -race`, no `-short`, so the
-      # internal/process integration tests run) plus an atomic coverage profile
-      # and `-count=1`: with the Go build cache restored, a cached `ok` must
-      # never mask a failure.
+      # UNIT tests only, which is what `-short` means in this suite: every test that
+      # spawns a real process, opens a real port or needs portless skips itself under
+      # it. Real infrastructure lives in the CD gate (release.yml), never here: a red
+      # in CI must name a broken unit, not a busy port on the runner.
+      # `-count=1` so a restored build cache cannot turn a cached `ok` into evidence.
       - name: Unit tests
-        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
-      # The acceptance stage: the real binary, in a throwaway XDG tree, walking the
-      # CLI contract both ways (start/stop persistence, and error exits). Seconds,
-      # not minutes: there is no environment to provision and no journey to walk.
-      - name: Acceptance smoke (built artifact)
-        run: scripts/smoke.sh bin/vroom
+        run: go test -race -short -count=1 -covermode=atomic -coverprofile=coverage.out ./...
       # 100% of the touched lines against the merge-base. There is no project-total
       # floor: a total is not something a change can move usefully.
       - name: Coverage gate
@@ -144,56 +145,6 @@ jobs:
           path: bin/vroom
           if-no-files-found: error
           retention-days: 30
-
-  # Real portless, real proxy: the four gated tests in internal/portless are SKIPPED
-  # by the Test job, because a runner ships neither the binary nor Node 24 nor a
-  # proxy. This job provides all three and runs them with
-  # VROOM_PORTLESS_INTEGRATION_STRICT=1, which turns the environment skips ("no
-  # portless installed", "the proxy did not open its port") into failures: a green
-  # job that silently skipped every integration test would be worse than a red one.
-  #
-  # portless is an npm package pinned to the version the ADR's MEASURED facts were
-  # taken against (0.15.6); `engines: node >=24` is why the runner's own Node is not
-  # enough and setup-node is required. Nothing here reaches ~/.portless: every test
-  # isolates PORTLESS_STATE_DIR in a temp dir and starts its own proxy on a free port.
-  Integration:
-    name: Integration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Install portless (pinned)
-        run: |
-          set -euo pipefail
-          PORTLESS_VERSION="0.15.6"
-          npm install -g "portless@${PORTLESS_VERSION}"
-          PORTLESS_BIN="$(command -v portless)"
-          got="$("$PORTLESS_BIN" --version)"
-          # A silent upgrade would turn a MEASURED fact into an unmeasured one: fail
-          # loudly instead of testing against a portless nobody chose.
-          if [ "$got" != "$PORTLESS_VERSION" ]; then
-            echo "ERROR: expected portless ${PORTLESS_VERSION}, got ${got}" >&2
-            exit 1
-          fi
-          echo "PORTLESS_BIN=$PORTLESS_BIN" >> "$GITHUB_ENV"
-          echo "portless ${got} at ${PORTLESS_BIN}"
-      # Only this package holds gated tests; the rest of the suite already ran in Test.
-      - name: Integration tests against the real portless
-        env:
-          VROOM_PORTLESS_INTEGRATION: "1"
-          VROOM_PORTLESS_INTEGRATION_STRICT: "1"
-        run: go test -race -count=1 ./internal/portless/
 
 # -- Mutation ---------------------------------------------------------
 # Measured and decided by scripts/mutate.sh; this file carries paths, refs and budget.

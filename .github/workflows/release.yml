@@ -26,8 +26,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The real-infra gate, before anything is published: a real portless proxy, a real
+  # route and a real HTTP answer, on the distribution PROD runs on. It lives here and
+  # not in CI because it needs a provisioned environment (portless + node + an Arch
+  # userland), and the tests carry the integration build tag, so make test and the CI
+  # step never compile them.
+  #
+  # Release needs it: publishing is the one moment the artifact meets real
+  # infrastructure, so a red here stops the release instead of being noticed later.
+  InfraIntegration:
+    name: Infra integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # One script, the same one a developer runs via docker: the CD path cannot
+      # drift from the documented local one.
+      - name: Real portless and the built artifact
+        run: bash scripts/cd-infra.sh
+
   Release:
     name: Release
+    needs: InfraIntegration
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
