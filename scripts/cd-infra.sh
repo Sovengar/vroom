@@ -45,6 +45,8 @@ if [ -n "${VROOM_BIN:-}" ]; then
 	# bin/ is gitignored, so a fresh CI checkout has no directory to copy into.
 	mkdir -p "${bin%/*}"
 	cp "${VROOM_BIN}" "$bin"
+	# upload-artifact does not preserve modes: every downloaded file is 0644.
+	chmod 0755 "$bin"
 	chown ci "$bin"
 	echo "cd-infra: testing the promoted artifact (${VROOM_BIN})"
 else

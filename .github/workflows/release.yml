@@ -216,6 +216,8 @@ jobs:
         run: |
           set -euo pipefail
           bin=dist/bin/vroom
+          # upload-artifact does not preserve modes: the download is 0644.
+          chmod 0755 "$bin"
           [ -x "$bin" ] || { echo "::error::no executable artifact at $bin" >&2; exit 1; }
           got="$(go version -m "$bin" | sed -n 's/.*vcs\.revision=//p')"
           if [ "$got" != "$SHA" ]; then
