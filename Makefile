@@ -1,9 +1,9 @@
-.PHONY: all build install uninstall init test fmt-check lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
+.PHONY: all build install uninstall init test test-integration fmt-check lint check run clean mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci vuln
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 INSTALL_DIR := $(HOME)/.local/bin
-GOLANGCI_LINT_VERSION := v2.13.2
+GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.10.0
 MUTATE_BASE ?= main
 
@@ -77,6 +77,12 @@ run:
 
 test:
 	$(GO) test -race -count=1 -cover ./...
+
+# The real-infra half: a live portless proxy, a real route and the built binary.
+# Tagged, so the suite above never compiles it; CD runs it through
+# scripts/cd-infra.sh, which is also what installs portless on a clean Arch.
+test-integration:
+	VROOM_E2E=1 VROOM_E2E_STRICT=1 $(GO) test -tags=integration -count=1 -race ./internal/e2e/...
 
 lint:
 	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
