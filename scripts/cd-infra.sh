@@ -61,4 +61,4 @@ arch_as_ci "scripts/smoke.sh bin/vroom"
 
 # Both real-infra lanes behind one target: a skipped real-infra test in CD is a red,
 # because a green run that skipped everything it exists for proves nothing.
-arch_as_ci "make test-integration"
+arch_as_ci "VROOM_BIN='$bin' make test-integration"

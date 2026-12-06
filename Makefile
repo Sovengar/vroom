@@ -85,7 +85,10 @@ test:
 # VROOM_PORTLESS_INTEGRATION is what un-skips internal/portless/integration_test.go:
 # without it those three tests are green-by-skip everywhere, which is how they died
 # once already.
-test-integration: build
+# build only when no promoted artifact was supplied: with VROOM_BIN set, THAT file is
+# the thing under test, and rebuilding first would replace it with a local binary
+# before the suite ever execs it.
+test-integration: $(if $(VROOM_BIN),,build)
 	VROOM_E2E=1 \
 	VROOM_PORTLESS_INTEGRATION=1 VROOM_PORTLESS_INTEGRATION_STRICT=1 \
 	$(GO) test -tags=integration -count=1 -race ./internal/e2e/... ./internal/portless/

@@ -207,7 +207,14 @@ func isolatedEnv(home, stateDir string) []string {
 func binary(t *testing.T) string {
 	t.Helper()
 	if bin := os.Getenv("VROOM_BIN"); bin != "" {
-		return bin
+		// Absolute, because every invocation below runs the binary with a fixture
+		// directory as cwd: a relative VROOM_BIN resolves to nothing there.
+		abs, err := filepath.Abs(bin)
+		if err != nil {
+			strictFail(t, "VROOM_BIN=%q cannot be resolved: %v", bin, err)
+			return ""
+		}
+		return abs
 	}
 	// go test runs with the package directory as cwd.
 	if abs, err := filepath.Abs("../../bin/vroom"); err == nil {

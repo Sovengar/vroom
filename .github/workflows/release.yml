@@ -11,11 +11,23 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # REHEARSAL. A tag is one-shot: if the pipeline is wrong you learn it by publishing
+  # something wrong. This runs the same three jobs with nothing published, so the
+  # Promote -> InfraIntegration -> Package chain can be exercised before a real tag.
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to release (must already be pushed)
-        required: true
+        description: Tag to rehearse or release (empty = the dispatched commit)
+        required: false
+      publish:
+        description: Create the GitHub release (a rehearsal publishes nothing)
+        type: boolean
+        default: false
+  schedule:
+    # Weekly rehearsal: a rolling base image, a rolling npm package and a rolling
+    # distro Go drift without anyone touching the repo, and release day is the wrong
+    # moment to discover it.
+    - cron: '0 6 * * 1'
 
 # Least privilege by default; the Release job needs to write the release only.
 permissions:
@@ -36,13 +48,33 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+    outputs:
+      # The single answer to "which commit is under test": a tag's commit, or the
+      # dispatched commit. Never github.sha in a dispatch, where it is the branch tip.
+      sha: ${{ steps.meta.outputs.sha }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Resolve the commit under test
+        id: meta
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG}" ]; then
+            echo "sha=${{ github.sha }}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          git fetch --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          echo "sha=$(git rev-parse "refs/tags/${TAG}^{commit}")" >> "${GITHUB_OUTPUT}"
       # --event push: a pull_request run of the same head SHA would otherwise be picked,
       # and its artifact carries the merge commit instead of this one.
       - name: Fetch the CI artifact of this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.meta.outputs.sha }}
         run: |
           set -euo pipefail
           run_id="$(gh run list --workflow ci.yml --event push --commit "$SHA" --status success \
@@ -98,7 +130,8 @@ jobs:
 
   Release:
     name: Release
-    needs: InfraIntegration
+    # Promote too, because the release reads the commit under test from its output.
+    needs: [Promote, InfraIntegration]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -106,6 +139,13 @@ jobs:
       actions: read
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # The promoted commit, resolved once in Promote: not github.sha, which in a
+      # dispatch is the branch tip and would download the wrong artifact.
+      SHA: ${{ needs.Promote.outputs.sha }}
+      # Only a tag push (or an explicit publish dispatch) may create a release. The
+      # schedule and the default dispatch are rehearsals: every step up to packaging
+      # runs, nothing is published.
+      PUBLISH: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (inputs.publish == true && inputs.tag != '') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,6 +162,7 @@ jobs:
 
       # A tag on an unmerged commit would publish code that never passed the gate.
       - name: Tag is on the default branch
+        if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
           # A workflow_dispatch checkout does not necessarily carry the tag.
@@ -134,6 +175,7 @@ jobs:
 
       # Refuses to overwrite: a published version is immutable.
       - name: Refuse to republish
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -149,7 +191,7 @@ jobs:
       - name: Download the tested artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ needs.Promote.outputs.sha }}
         run: |
           set -euo pipefail
           run_id="$(gh run list --workflow ci.yml --event push --commit "$SHA" --status success \
@@ -171,12 +213,11 @@ jobs:
           bin=dist/bin/vroom
           [ -x "$bin" ] || { echo "::error::no executable artifact at $bin" >&2; exit 1; }
           got="$(go version -m "$bin" | sed -n 's/.*vcs\.revision=//p')"
-          want="$(git rev-parse "refs/tags/$TAG^{commit}")"
-          if [ "$got" != "$want" ]; then
-            echo "::error::artifact revision '${got:-<none>}' is not the tagged commit $want" >&2
+          if [ "$got" != "$SHA" ]; then
+            echo "::error::artifact revision '${got:-<none>}' is not the promoted commit $SHA" >&2
             exit 1
           fi
-          echo "artifact revision $got matches $TAG"
+          echo "artifact revision $got matches the promoted commit"
 
       - name: Package and checksum
         run: |
@@ -189,7 +230,21 @@ jobs:
           cd dist && sha256sum ./*.tar.gz > checksums.txt
           cat checksums.txt
 
+      # A rehearsal ends here: built, packaged and checksummed, then uploaded as a
+      # workflow artifact so the whole chain is inspectable without creating a version
+      # anybody could install.
+      - name: Rehearsal artifact (nothing published)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-candidate
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
+
       - name: Publish release
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
