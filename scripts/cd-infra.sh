@@ -42,6 +42,8 @@ arch_banner "portless ${got}"
 # ships. Locally, with no artifact at hand, the build is the fallback.
 bin="/workspace/bin/vroom"
 if [ -n "${VROOM_BIN:-}" ]; then
+	# bin/ is gitignored, so a fresh CI checkout has no directory to copy into.
+	mkdir -p "${bin%/*}"
 	cp "${VROOM_BIN}" "$bin"
 	chown ci "$bin"
 	echo "cd-infra: testing the promoted artifact (${VROOM_BIN})"
