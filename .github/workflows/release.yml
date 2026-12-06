@@ -113,6 +113,11 @@ jobs:
     timeout-minutes: 30
     container:
       image: archlinux:latest
+      # --init puts tini at PID 1. Without it the job container's PID 1 is a sleep
+      # that never reaps orphans, so every stopped process lingers as a zombie and
+      # kill(-pgid, 0) keeps answering success: four process-group tests fail with
+      # "group N is still alive after Stop" while the processes are dead.
+      options: --init
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
