@@ -340,8 +340,14 @@ func TestReadNewStripped(t *testing.T) {
 		t.Errorf("offset = %d with a missing log, want the one passed: advancing would lose bytes", same)
 	}
 
-	asDir := makeDir(t, filepath.Join(t.TempDir(), "log-es-dir"))
-	_, same, err = readNewStripped(asDir, 1234)
+	// A symlink loop errors on every filesystem; a directory's st_size (4096 on ext4, 0
+	// on overlayfs) decided whether the error showed up at all, so the assertion was
+	// about the disk and not about the console.
+	loop := filepath.Join(t.TempDir(), "log-loop")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
+	_, same, err = readNewStripped(loop, 1234)
 	if err == nil {
 		t.Error("an unreadable log must propagate the error: otherwise, the console would show empty content as if it were true")
 	}

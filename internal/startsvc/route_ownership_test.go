@@ -131,7 +131,8 @@ func releaseOnce(t *testing.T, rec *ownershipSpy, store *state.Store, dir string
 	if err != nil {
 		t.Fatal(err)
 	}
-	if portless.Release(nil, meta.RouteName) {
+	// The seam, not nil: nil means the real client, and under -race its CLI call outlived the timeout on a loaded host (measured), which made stop look like it failed to revoke.
+	if portless.Release(portless.InertReleaser(), meta.RouteName) {
 		meta.RouteOwned = false
 		_ = store.SaveMeta(dir, meta)
 	}

@@ -439,6 +439,9 @@ func TestStartTruncatesTheLogsOfEachStartup(t *testing.T) {
 		Command: "echo new-service", WorkDir: dir,
 		StdoutPath: out, StderrPath: errLog,
 	})
+	// Start spawns, it does not await: stopping immediately can kill echo before it
+	// writes, a race that a slow overlayfs loses often enough to red the suite.
+	waitFileContains(t, out, "new-service", 5*time.Second)
 	if err := m.Stop(StopSpec{Pid: res.Pid, Pgid: res.Pgid, Timeout: 3 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
@@ -782,6 +785,20 @@ func writeFileStr(t *testing.T, path, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A child writes on its own schedule, so a log assertion needs a deadline instead of
+// whatever the disk managed by the time the next line ran.
+func waitFileContains(t *testing.T, path, want string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(readFileStr(t, path), want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%q never reached %s: %s", want, path, readFileStr(t, path))
 }
 
 func readFileStr(t *testing.T, path string) string {

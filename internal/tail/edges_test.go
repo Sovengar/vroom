@@ -54,20 +54,20 @@ func TestReadNewReturnsOnlyNewFromOffset(t *testing.T) {
 
 // A momentary read failure must not cost a chunk of log: if the offset advanced, those lines would never be shown again.
 func TestReadNewDoesNotAdvanceOffsetIfCannotRead(t *testing.T) {
-	// A directory opens fine on unix, so this is the read failure that is not NotExist.
-	dir := t.TempDir()
-	asDir := filepath.Join(dir, "log-is-dir")
-	if err := os.MkdirAll(asDir, 0o755); err != nil {
+	// A symlink loop fails on Open with ELOOP on every filesystem. A directory does not
+	// serve here: its st_size is 4096 on ext4 and 0 on overlayfs, and ReadNew treats the
+	// second as a rotation, so the read error this test needs was a property of the disk.
+	loop := filepath.Join(t.TempDir(), "log-is-a-loop")
+	if err := os.Symlink(loop, loop); err != nil {
 		t.Fatal(err)
 	}
 
-	_, off, err := ReadNew(asDir, 4242)
+	_, off, err := ReadNew(loop, 4242)
 	if err == nil {
-		t.Error("a log that is a directory should give a read error")
+		t.Error("a log that cannot be opened should give an error")
 	}
-	// MEASURED: the offset comes back 0, not 4242, because a directory's "size" is below the offset and ReadNew reads that as a rotation; the invariant is only that it never ends above.
-	if off > 4242 {
-		t.Errorf("offset = %d after an error, must stay below 4242: advancing would lose the unread bytes", off)
+	if off != 4242 {
+		t.Errorf("offset = %d after an error, want the caller's 4242: advancing would lose the unread bytes", off)
 	}
 }
 

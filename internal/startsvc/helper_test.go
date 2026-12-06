@@ -173,11 +173,12 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
+	// The declared port is a free one on purpose: a listener already on a fixed port (8080 is common) would make the fixture assert about somebody else's process.
 	return &fixture{
 		store:    state.NewStoreAt(t.TempDir()),
 		dir:      dir,
 		outFile:  dir + "/helper.env",
-		manifest: &manifest.Manifest{Name: "svc", Port: 8080, URLGeneration: manifest.URLGenByWorkspaceHostname},
+		manifest: &manifest.Manifest{Name: "svc", Port: freePort(t), URLGeneration: manifest.URLGenByWorkspaceHostname},
 	}
 }
 
