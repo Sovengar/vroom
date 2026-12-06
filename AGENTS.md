@@ -75,18 +75,26 @@ same branch cancel each other; `main` is exempt from cancellation.
      purpose: it goes stale and fails green trees).
   5. **Upload artifact** `vroom-bin` (`bin/vroom`), which `release.yml` promotes.
 
-### `CD` (`.github/workflows/release.yml`) — tags only
+### `CD` — two channels, one promotion path
 
-Real infrastructure is slow, so it never runs in CI. A tag runs three jobs in order:
+Real infrastructure is slow, so it never runs in CI. Both channels promote the
+artifact CI built (never a rebuild) and both pass the same real-infra gate first.
 
-- **`Promote`**: fetches the `vroom-bin` artifact of the successful **push** CI run
-  for that commit. Not a rebuild: what is tested is what ships.
-- **`InfraIntegration`**: `scripts/cd-infra.sh` inside `archlinux:latest` — the
-  whole suite with no `-short`, `scripts/smoke.sh` on the promoted binary, and both
-  real-infra lanes (`internal/e2e` and `internal/portless`) against a real
-  `portless@0.15.6` and its proxy. `VROOM_BIN` points every check at the promoted
-  artifact.
-- **`Release`**: `needs: InfraIntegration`, then publishes.
+- **stable** — `push: tags: ['v*']` in `.github/workflows/release.yml`:
+  `Promote` then `InfraIntegration` then **`Release`**. Owns "latest" and the
+  version number. A duplicate tag is a **red**: published versions are immutable.
+- **continuous** — every push to `main`, in `.github/workflows/cd-main.yml`:
+  **`InfraGate`** then **`Publish`**. Triggered by `workflow_run: [CI] completed`,
+  not by the push, because a push-triggered job starts at the same second as CI and
+  asks for an artifact that does not exist yet. Publishes
+  `v0.0.0-pre.<commit date>.<sha7>` targeting the commit, marked
+  `--prerelease --latest=false`: every commit is installable, none becomes "latest".
+  A repeat of the same commit is a **green skip**.
+
+The gate, in both channels, is `scripts/cd-infra.sh` inside `archlinux:latest`:
+the whole suite with no `-short`, `scripts/smoke.sh` on the promoted binary, and
+both real-infra lanes (`internal/e2e` and `internal/portless`) against a real
+`portless@0.15.6`. `VROOM_BIN` points every check at the promoted artifact.
 
 Locally the same evidence is one command: `make test-integration` (both real lanes).
 
@@ -138,25 +146,41 @@ required check.
   (vendored frozen copy) and `scripts/mutate_test.sh` (the gate's red paths, ~1s,
   run as the `Shell suites` CI step).
 
-### `Release` (`.github/workflows/release.yml`) — tag `v*` only
+### Release channels — the two, and only the two
 
-The tag is the only trigger. The job **promotes** the artifact of the CI run of
-that commit (`gh run download … -n vroom-bin`) instead of rebuilding it, and
-refuses to publish when any of these is false:
+| Channel | Trigger | Version | Owns "latest" |
+|---|---|---|---|
+| stable | a `v*` tag | the tag | yes |
+| continuous | every push to `main` | `v0.0.0-pre.<commit date>.<sha7>` | never |
 
-1. the tag is reachable from the default branch;
-2. no release with that name exists (published versions are immutable);
-3. a **successful** `CI` run exists for the tagged commit;
-4. the downloaded binary's `vcs.revision` equals the tagged commit.
+Both channels promote the artifact of the CI run for that commit (never a rebuild),
+package `vroom_<version>_linux_amd64.tar.gz` + `checksums.txt`, and refuse to
+publish when any of these is false:
 
-Then it packages `vroom_<tag>_linux_amd64.tar.gz` + `checksums.txt` and runs
-`gh release create --verify-tag --generate-notes`. Only linux/amd64 is published:
-it is the artifact CI tested. Other targets would be untested cross-builds and stay
-out until a per-target CI build exists.
+1. the commit is reachable from the default branch (a tag must be; a `main` push is);
+2. a **successful** `CI` push run exists for that commit **and its artifact is still
+   downloadable** (retention is 30 days, which is why publication does not wait);
+3. the downloaded binary's `vcs.revision` equals the commit.
 
-Rollback is `make install` from the previous tag's tarball; there is no server to
-redeploy and a published release is never rewritten. UAT/exploratory is the user
-running the TUI on the tagged binary — declared here, not automated.
+Then the two differ in exactly two places:
+- stable: no release with that name may exist (a duplicate tag is a **red**; a
+  published version is immutable), and it publishes with `--verify-tag
+  --generate-notes`.
+- continuous: a duplicate version is a **green skip** — the same commit is the same
+  version — and it publishes targeting the commit as `--prerelease --latest=false`
+  (no generated notes: the diff of a single commit is noise).
+
+Only linux/amd64 is published on either channel: it is the artifact CI tested.
+Other targets would be untested cross-builds and stay out until a per-target CI
+build exists.
+
+Rollback is a binary swap, not a rebuild: download that version's tarball, verify
+`checksums.txt`, `install -m 0755 vroom ~/.local/bin/vroom`. `make install`
+cannot do it: it builds from the checkout and aborts unless the stamp equals
+`git rev-parse HEAD`. A bad continuous build rolls back to the previous stable
+tag. No release is ever deleted or rewritten, so every version stays a rollback
+target. UAT/exploratory is the user running the TUI on the binary — declared here,
+not automated.
 
 ### Rules for the `main` branch
 

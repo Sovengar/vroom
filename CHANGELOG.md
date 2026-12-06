@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+Two channels: every push to `main` is published as a GitHub **prerelease**
+(`v0.0.0-pre.<commit date>.<sha7>`) and is not recorded here; tagged versions are
+the stable ones. The Unreleased heading below means "changed since the last **stable**
+tag".
+
 ## [Unreleased]
 
 ### Added

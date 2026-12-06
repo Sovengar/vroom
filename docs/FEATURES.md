@@ -632,8 +632,9 @@ instead of the other answers a different question.
   characters only (lowercase letters, digits, hyphens, dots).
 - The whole route contract — including the claim ladder against a **real**
   portless behind a live proxy — is exercised by the CD gate
-  (`scripts/cd-infra.sh`, `portless@0.15.6` pinned) before anything is published.
-  CI runs units only, so a route regression is caught at the release gate.
+  (`scripts/cd-infra.sh`, `portless@0.15.6` pinned) on both channels before any
+  version is published: a `v*` tag and every push to `main` pass it first.
+  CI runs units only, so a route regression is caught at the CD gate.
 
 See `adr/adr-0013-vroom-registers-portless-routes.md`.
 
