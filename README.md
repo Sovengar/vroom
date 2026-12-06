@@ -524,8 +524,12 @@ go vet ./...
 # temp dir (they never touch ~/.portless) and skip when the binary is missing:
 VROOM_PORTLESS_INTEGRATION=1 go test ./internal/portless/
 
-# CI runs exactly that in its `Integration` job — which installs Node 24 and
-# portless@0.15.6 (pinned) — plus VROOM_PORTLESS_INTEGRATION_STRICT=1, turning an
-# environment skip (no binary, proxy that never opens its port) into a failure, so
-# a green job can never mean "every integration test was skipped".
+# Both real-infra lanes behind one command (it builds first):
+make test-integration
+
+# CD-only, on purpose: CI runs units. scripts/cd-infra.sh runs the same target in a
+# provisioned Arch container, together with the whole non-short suite and the
+# acceptance smoke, on the artifact Promote fetched from CI. An environment that
+# cannot serve the route is a failure there, never a skip: a green gate that skipped
+# every integration test would prove nothing.
 ```

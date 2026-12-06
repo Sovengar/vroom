@@ -4,7 +4,7 @@
 #
 # Not part of CI and not part of make test: the tests carry the integration build tag,
 # so the hermetic suite never compiles them, and this script is only called by the CD
-# pipeline (release.yml). Locally it is the same command as cleanroom:
+# pipeline (release.yml). Run it locally with:
 #
 #   docker run --rm -v "$PWD:/src" -w /src archlinux:latest bash scripts/cd-infra.sh
 set -euo pipefail
@@ -36,15 +36,29 @@ fi
 arch_workdir_as_ci "$PWD" >/dev/null
 arch_banner "portless ${got}"
 
-# The artifact the release publishes, built once: the same file is what the
-# integration tests exec and what a human can then poke by hand.
-arch_as_ci "make build"
+# The bytes under test are the bytes the release publishes. VROOM_BIN is set by the
+# pipeline to the artifact CI already built and stamped; building here would test a
+# different binary (different toolchain, different libc) and prove nothing about what
+# ships. Locally, with no artifact at hand, the build is the fallback.
+bin="/workspace/bin/vroom"
+if [ -n "${VROOM_BIN:-}" ]; then
+	cp "${VROOM_BIN}" "$bin"
+	chown ci "$bin"
+	echo "cd-infra: testing the promoted artifact (${VROOM_BIN})"
+else
+	echo "cd-infra: no promoted artifact, building the binary here"
+	arch_as_ci "make build"
+fi
+
+# The whole suite, no -short: CI runs units only, so this is the only place the
+# process, startsvc and orchestrate tests actually run.
+arch_as_ci "make test"
 
 # The acceptance stage, moved here from CI: it drives the real binary, so it is not a
 # unit test. Seconds, and it walks the CLI contract both ways before anything is
 # published.
 arch_as_ci "scripts/smoke.sh bin/vroom"
 
-# STRICT: a skipped real-infra test in CD is a red. A green job that skipped every
-# test it exists for would be worse than a failing one.
-arch_as_ci "VROOM_E2E=1 VROOM_E2E_STRICT=1 make test-integration"
+# Both real-infra lanes behind one target: a skipped real-infra test in CD is a red,
+# because a green run that skipped everything it exists for proves nothing.
+arch_as_ci "make test-integration"

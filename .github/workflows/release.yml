@@ -26,16 +26,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The artifact, fetched once and handed to the real-infra gate. Without this the gate
+  # would rebuild inside the container and test a binary nobody publishes: different
+  # toolchain, different libc, same name. Promotion is not a rebuild here either -- the
+  # bytes come from the CI run of this same commit, the only run that ever executed them.
+  Promote:
+    name: Promote artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      # --event push: a pull_request run of the same head SHA would otherwise be picked,
+      # and its artifact carries the merge commit instead of this one.
+      - name: Fetch the CI artifact of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list --workflow ci.yml --event push --commit "$SHA" --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run_id" ]; then
+            echo "::error::no successful CI push run for $SHA"
+            exit 1
+          fi
+          echo "artifact from CI run $run_id"
+          mkdir -p dist/bin
+          gh run download "$run_id" -n vroom-bin -D dist/bin
+          test -x dist/bin/vroom || { echo "::error::the artifact is not executable"; exit 1; }
+      - name: Hand the artifact to the next job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vroom-bin-promoted
+          path: dist/bin/vroom
+          if-no-files-found: error
+
   # The real-infra gate, before anything is published: a real portless proxy, a real
   # route and a real HTTP answer, on the distribution PROD runs on. It lives here and
   # not in CI because it needs a provisioned environment (portless + node + an Arch
   # userland), and the tests carry the integration build tag, so make test and the CI
-  # step never compile them.
+  # step never compile them. It also runs the whole non-short suite: CI is units only,
+  # so this is the one place process, startsvc and orchestrate are executed.
+  #
+  # VROOM_BIN points the gate at the promoted bytes, so a green here is evidence about
+  # what ships.
   #
   # Release needs it: publishing is the one moment the artifact meets real
   # infrastructure, so a red here stops the release instead of being noticed later.
   InfraIntegration:
     name: Infra integration
+    needs: Promote
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -43,9 +84,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take the promoted artifact
+        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vroom-bin-promoted
+          path: dist/bin
       # One script, the same one a developer runs via docker: the CD path cannot
       # drift from the documented local one.
-      - name: Real portless and the built artifact
+      - name: Real portless, the whole suite and the promoted bytes
+        env:
+          VROOM_BIN: dist/bin/vroom
         run: bash scripts/cd-infra.sh
 
   Release:
@@ -104,7 +152,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          run_id="$(gh run list --workflow ci.yml --commit "$SHA" --status success \
+          run_id="$(gh run list --workflow ci.yml --event push --commit "$SHA" --status success \
             --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           if [ -z "$run_id" ]; then
             echo "::error::no successful CI run for $SHA; tag a commit whose CI is green"

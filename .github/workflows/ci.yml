@@ -28,10 +28,11 @@ permissions:
   contents: read
 
 # One group per BRANCH, not per ref: a push and the PR event of the same branch
-# would otherwise run the same stages twice. Sharing the group makes the later run
-# cancel the earlier one. main is exempt from cancellation.
+# would otherwise run the same stages twice. ref_name, not ref: on a push the ref is
+# "refs/heads/b" while on the PR event it is "b", and the two strings never matched,
+# so every commit used to run the whole pipeline twice. main is exempt.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ (github.head_ref || github.ref) != 'refs/heads/main' }}
 
 jobs:

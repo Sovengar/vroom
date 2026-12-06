@@ -631,8 +631,9 @@ instead of the other answers a different question.
 - `route_name` only with `by_hostname` or `by_hostname_or_workspace`; hostname-safe
   characters only (lowercase letters, digits, hyphens, dots).
 - The whole route contract — including the claim ladder against a **real**
-  portless behind a live proxy — is re-run on every PR by the `Integration` CI job
-  (Node 24 + `portless@0.15.6`, pinned).
+  portless behind a live proxy — is exercised by the CD gate
+  (`scripts/cd-infra.sh`, `portless@0.15.6` pinned) before anything is published.
+  CI runs units only, so a route regression is caught at the release gate.
 
 See `adr/adr-0013-vroom-registers-portless-routes.md`.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the Arch-family jobs (cleanroom, cd-infra). Sourced, never executed.
+# Used by the CD gate (cd-infra). Sourced, never executed.
 #
 # Both need the same two things: a toolchain on the distribution PROD runs, and a
 # suite that runs as an ordinary user. Root bypasses the permission checks the tail,

@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -108,6 +109,13 @@ func TestStartPublishesARealRouteAndStopRevokesIt(t *testing.T) {
 		t.Error("the port must be the ephemeral one the proxy routes to, not the declared 4321")
 	}
 
+	// Serving and having VERIFIED are two facts. The route reaches the proxy either
+	// through the 100ms fs.watch debounce or through its 3s polling fallback, so this
+	// re-read polls for the verdict instead of tolerating degraded: a route that keeps
+	// reporting degraded while it serves means vroom's own probe never learned the
+	// answer, which is the regression this test exists to catch.
+	waitRegistered(t, bin, proj, env, "e2e", 15*time.Second)
+
 	// -- stop revokes the route -------------------------------------------
 	out = run(t, bin, proj, env, "stop", "e2e")
 	var stopped struct {
@@ -120,6 +128,9 @@ func TestStartPublishesARealRouteAndStopRevokesIt(t *testing.T) {
 	if body := get(t, host, proxyPort); body == marker {
 		t.Error("the app still answers after stop, so the process outlived it")
 	}
+	// The pid start reported, checked directly: a stop that revokes the route and
+	// leaves the process running would pass every assertion above.
+	waitGone(t, started.Pid, 5*time.Second)
 	// The proxy must no longer route the alias: a 200 here would mean a stop that ends
 	// the process but leaves the name published.
 	deadline := time.Now().Add(5 * time.Second)
@@ -289,6 +300,44 @@ func hostOf(t *testing.T, raw string) string {
 	return u.Hostname()
 }
 
+// waitRegistered polls the CLI's own verdict, because the propagation window is
+// asynchronous and the only honest assertion is on the settled state.
+func waitRegistered(t *testing.T, bin, dir string, env []string, name string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		info := project(t, bin, dir, env, name)
+		if info.Route != nil && info.Route.Status == "registered" {
+			return
+		}
+		if time.Now().After(deadline) {
+			last := "<no route>"
+			if info.Route != nil {
+				last = info.Route.Status
+			}
+			t.Fatalf("the route served but its status stayed %s, so vroom never verified it", last)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// waitGone polls the pid: ESRCH is the proof the process is gone, and any other error
+// (EPERM included) is not evidence of death.
+func waitGone(t *testing.T, pid int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d is still alive after stop: %v", pid, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // diagnose prints what decides routing when the probe fails: the aliases on disk, the
 // port the proxy advertises and the tail of its log.
 func diagnose(t *testing.T, stateDir string) {
@@ -393,10 +442,10 @@ func requireE2E(t *testing.T) {
 	}
 }
 
+// strictFail is a failure, always: inside VROOM_E2E=1 there is no "skipped for lack of
+// infrastructure", because that is the report that reads green while proving nothing.
+// The single opt-in is requireE2E below.
 func strictFail(t *testing.T, format string, args ...any) {
 	t.Helper()
-	if os.Getenv("VROOM_E2E_STRICT") == "1" {
-		t.Fatalf(format, args...)
-	}
-	t.Skipf(format, args...)
+	t.Fatalf(format, args...)
 }

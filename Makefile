@@ -78,11 +78,17 @@ run:
 test:
 	$(GO) test -race -count=1 -cover ./...
 
-# The real-infra half: a live portless proxy, a real route and the built binary.
-# Tagged, so the suite above never compiles it; CD runs it through
-# scripts/cd-infra.sh, which is also what installs portless on a clean Arch.
-test-integration:
-	VROOM_E2E=1 VROOM_E2E_STRICT=1 $(GO) test -tags=integration -count=1 -race ./internal/e2e/...
+# The real-infra half, in one place: the tagged e2e suite AND the portless package's
+# real integration tests. Both need a live proxy and a portless binary, so both belong
+# to CD (scripts/cd-infra.sh) and neither is part of make test.
+#
+# VROOM_PORTLESS_INTEGRATION is what un-skips internal/portless/integration_test.go:
+# without it those three tests are green-by-skip everywhere, which is how they died
+# once already.
+test-integration: build
+	VROOM_E2E=1 \
+	VROOM_PORTLESS_INTEGRATION=1 VROOM_PORTLESS_INTEGRATION_STRICT=1 \
+	$(GO) test -tags=integration -count=1 -race ./internal/e2e/... ./internal/portless/
 
 lint:
 	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run

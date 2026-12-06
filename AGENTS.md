@@ -65,18 +65,30 @@ same branch cancel each other; `main` is exempt from cancellation.
   2. **`make build`** first: `bin/vroom`. Everything downstream tests that file,
      so a green `Test` means the artifact works, not merely that the sources
      compile.
-  3. `go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...`
-     (the whole suite, no `-short`).
-  4. **Acceptance smoke**: `scripts/smoke.sh bin/vroom` — the real binary in a
-     throwaway XDG tree: scan, build, start, read the state back from a separate
-     process, stop, and three error paths that must exit non-zero.
-  5. **Coverage gate** → `scripts/diff-coverage.sh`: the change's **diff at 100%**
+  3. `go test -race -short -count=1 -covermode=atomic -coverprofile=coverage.out
+     ./...` — **units only**. `-short` is the suite's own line: every test that
+     spawns a real process, opens a real port or needs portless skips itself under
+     it. Real infrastructure is slow and lives in CD, never here.
+  4. **Coverage gate** → `scripts/diff-coverage.sh`: the change's **diff at 100%**
      against the merge-base (`fetch-depth: 0`). The project total is printed as
      information; **there is no floor on it** (`scripts/coverage-floor` is gone on
      purpose: it goes stale and fails green trees).
-  6. **Upload artifact** `vroom-bin` (`bin/vroom`), which `release.yml` promotes.
-- **`Integration`**: the real-portless E2E tests, with Node 24 and portless
-  pinned to **0.15.6**, run with `VROOM_PORTLESS_INTEGRATION_STRICT=1`.
+  5. **Upload artifact** `vroom-bin` (`bin/vroom`), which `release.yml` promotes.
+
+### `CD` (`.github/workflows/release.yml`) — tags only
+
+Real infrastructure is slow, so it never runs in CI. A tag runs three jobs in order:
+
+- **`Promote`**: fetches the `vroom-bin` artifact of the successful **push** CI run
+  for that commit. Not a rebuild: what is tested is what ships.
+- **`InfraIntegration`**: `scripts/cd-infra.sh` inside `archlinux:latest` — the
+  whole suite with no `-short`, `scripts/smoke.sh` on the promoted binary, and both
+  real-infra lanes (`internal/e2e` and `internal/portless`) against a real
+  `portless@0.15.6` and its proxy. `VROOM_BIN` points every check at the promoted
+  artifact.
+- **`Release`**: `needs: InfraIntegration`, then publishes.
+
+Locally the same evidence is one command: `make test-integration` (both real lanes).
 
 ### `Mutation` — a job of `ci.yml`, non-draft PRs only
 
