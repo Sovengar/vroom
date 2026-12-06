@@ -4,7 +4,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 INSTALL_DIR := $(HOME)/.local/bin
 GOLANGCI_LINT_VERSION := v2.13.2
-GOVULNCHECK_VERSION := v1.1.4
+GOVULNCHECK_VERSION := v1.10.0
 MUTATE_BASE ?= main
 
 all: build test
