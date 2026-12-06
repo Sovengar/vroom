@@ -48,6 +48,24 @@ on its bottom-right border).
 make install    # builds bin/vroom and copies it to ~/.local/bin, verifying the revision stamp
 ```
 
+### Install from a release
+
+Tagged versions are stable. Every push to `main` also publishes a prerelease
+(`v0.0.0-pre.<commit date>.<sha7>`) for that exact commit; it is never "latest".
+
+```bash
+VER=...   # e.g. v0.1.0, or a v0.0.0-pre.* version for one specific commit
+base=https://github.com/Sovengar/vroom/releases/download/$VER
+curl -LO "$base/vroom_${VER}_linux_amd64.tar.gz" "$base/checksums.txt"
+sha256sum -c checksums.txt --ignore-missing    # the only integrity check there is
+tar -xzf "vroom_${VER}_linux_amd64.tar.gz"
+install -m 0755 vroom ~/.local/bin/vroom
+```
+
+Releases are linux/amd64 only, the target CI builds and tests. Compared with
+`make install`, a release needs no Go toolchain and no checkout. Channels,
+rollback and immutability: see `AGENTS.md`, the only place that states them.
+
 **Runtime dependency:** [fd](https://github.com/sharkdp/fd) (>= v8.0)
 
 ```bash
@@ -529,7 +547,8 @@ make test-integration
 
 # CD-only, on purpose: CI runs units. scripts/cd-infra.sh runs the same target in a
 # provisioned Arch container, together with the whole non-short suite and the
-# acceptance smoke, on the artifact Promote fetched from CI. An environment that
-# cannot serve the route is a failure there, never a skip: a green gate that skipped
-# every integration test would prove nothing.
+# acceptance smoke, on the artifact CI built. An environment that cannot serve the
+# route is a failure there, never a skip: a green gate that skipped every integration
+# test would prove nothing. Both CD channels (a v* tag, and every push to main) go
+# through it before publishing anything.
 ```

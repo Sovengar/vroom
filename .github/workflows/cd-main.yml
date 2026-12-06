@@ -1,0 +1,153 @@
+name: CD (main)
+
+# Continuos deployment for a CLI: every push to main that passes CI is published, with
+# no human step. What "deployed" means here is "installable": a release per commit, so
+# any commit can be fetched and any commit can be rolled back to.
+#
+# Triggered by the CI run, not by the push. A push-triggered job starts at the same
+# second as CI and asks for an artifact that does not exist yet (measured: CI takes
+# 1m18s-2m37s here), so it would red on every push for timing alone. workflow_run
+# fires on completion and hands us the run id, which also means the artifact is
+# downloaded by id: no gh run list guesswork, and no 30-day lookup cliff.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Per COMMIT, not per branch: every commit gets its own publication, and a burst of
+# pushes cannot make later commits wait behind earlier ones. Re-running the same
+# commit re-enters the same group, which is what makes the retry idempotent.
+concurrency:
+  group: cd-main-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  # The real-infra gate, on the promoted bytes, before anything is published. It is
+  # the only place the whole non-short suite, the acceptance smoke and both real-infra
+  # lanes run, so a publication with a red here would claim evidence it does not have.
+  InfraGate:
+    if: github.event.workflow_run.conclusion == 'success'
+    name: Infra gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Take the CI artifact of this very run
+        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vroom-bin
+          path: dist/bin
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Real portless, the whole suite and the promoted bytes
+        env:
+          VROOM_BIN: dist/bin/vroom
+        run: bash scripts/cd-infra.sh
+
+  Publish:
+    name: Publish prelease
+    needs: InfraGate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # The commit this publication is about. Never github.sha: on workflow_run that
+      # is the workflow file's branch tip, not the commit CI actually tested.
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Take the same artifact the gate tested
+        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vroom-bin
+          path: dist/bin
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      # Deterministic from the commit, so a retry asks for the SAME version: a random
+      # or run-derived counter would mint a second release for one commit.
+      - name: Version from the commit
+        id: ver
+        run: |
+          set -euo pipefail
+          stamp="$(git show -s --format=%cd --date=format-local:%Y%m%d%H%M%S "$SHA")"
+          tag="v0.0.0-pre.${stamp}.${SHA:0:7}"
+          echo "tag=$tag" >> "${GITHUB_OUTPUT}"
+          echo "publishing $tag for $SHA"
+      # A publication is a fact, not a loop: the second run of the same commit finds
+      # the release and stops green. A red here would mean nothing and train people
+      # to ignore reds.
+      - name: Skip if this commit is already published
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${{ steps.ver.outputs.tag }}" >/dev/null 2>&1; then
+            echo "already published: ${{ steps.ver.outputs.tag }}"
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "publish=true" >> "${GITHUB_OUTPUT}"
+          fi
+      # The bytes must prove they are the commit under test, or the release would
+      # mislabel what it ships.
+      - name: Verify the artifact matches the commit
+        if: steps.seen.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          bin=dist/bin/vroom
+          [ -x "$bin" ] || { echo "::error::no executable artifact at $bin" >&2; exit 1; }
+          got="$(go version -m "$bin" | sed -n 's/.*vcs\.revision=//p')"
+          if [ "$got" != "$SHA" ]; then
+            echo "::error::artifact revision '${got:-<none>}' is not the CI commit $SHA" >&2
+            exit 1
+          fi
+          echo "artifact revision $got matches the commit"
+      - name: Package and checksum
+        if: steps.seen.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          ver="${{ steps.ver.outputs.tag }}"
+          out="vroom_${ver}_linux_amd64"
+          cp dist/bin/vroom "dist/$out"
+          chmod 0755 "dist/$out"
+          tar -czf "dist/$out.tar.gz" -C dist "$out"
+          rm "dist/$out"
+          ( cd dist && sha256sum ./*.tar.gz > checksums.txt )
+          cat dist/checksums.txt
+      # --prerelease --latest=false: GitHub only treats a non-prerelease, non-draft
+      # release as "latest", so the newest commit can never steal that from a tagged
+      # version. --target creates the tag from the tested commit.
+      - name: Publish
+        if: steps.seen.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver="${{ steps.ver.outputs.tag }}"
+          gh release create "$ver" dist/*.tar.gz dist/checksums.txt \
+            --target "$SHA" \
+            --prerelease \
+            --latest=false \
+            --title "$ver" \
+            --notes "Snapshot of commit $SHA, built by CI and gated by the real-infra job." 
