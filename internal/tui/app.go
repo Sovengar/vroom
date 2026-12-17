@@ -1548,6 +1548,16 @@ func (m Model) nodeMembers(primary, secondary string) []scanner.Project {
 }
 
 func (m Model) nodeStats(primary, secondary string) (running, total int) {
+	if secondary == composersGroup {
+		for _, stack := range m.stacksForPrimary(primary) {
+			total++
+			_, r, n, err := m.resolveStack(&stack)
+			if err == nil && n > 0 && r == n {
+				running++
+			}
+		}
+		return running, total
+	}
 	for _, p := range m.nodeMembers(primary, secondary) {
 		total++
 		if sv := m.services[p.Path]; sv != nil && sv.Status == statusRunning {

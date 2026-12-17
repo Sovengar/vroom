@@ -59,7 +59,7 @@ func TestComposersStayInsideOwnGroupAndReopenAfterCollapse(t *testing.T) {
 	isolateConfig(t)
 	root := t.TempDir()
 	writeStr(t, filepath.Join(root, "gym", "api", ".vroom.toml"), "name = \"gym-api\"\nprimary_group = \"gym\"\ncommands.start.run = \"true\"\nport = 8081\n")
-	writeStr(t, filepath.Join(root, "gym", ".vroom-compose.toml"), "primary_group = \"gym\"\n\n[[stack]]\nname = \"gym\"\n  [[stack.stage]]\n  name = \"app\"\n  services = [\"gym-api\"]\n")
+	writeStr(t, filepath.Join(root, "gym", ".vroom-compose.toml"), "primary_group = \"gym\"\n\n[[stack]]\nname = \"gym\"\n  [[stack.stage]]\n  name = \"app\"\n  services = [\"gym-api\"]\n\n[[stack]]\nname = \"backend-only\"\n  [[stack.stage]]\n  name = \"api\"\n  services = [\"gym-api\"]\n")
 	writeStr(t, filepath.Join(root, "vsocial", "api", ".vroom.toml"), "name = \"vs-api\"\nprimary_group = \"vsocial\"\ncommands.start.run = \"true\"\nport = 8082\n")
 	writeStr(t, filepath.Join(root, "vsocial", ".vroom-compose.toml"), "primary_group = \"vsocial\"\n\n[[stack]]\nname = \"vsocial\"\n  [[stack.stage]]\n  name = \"api\"\n  services = [\"vs-api\"]\n")
 
@@ -112,6 +112,10 @@ func TestComposersStayInsideOwnGroupAndReopenAfterCollapse(t *testing.T) {
 	m = collapsed.(Model)
 	if indexOf(m.tree, isComposers("gym")) < 0 {
 		t.Fatal("after Enter the Composers header disappeared and cannot be reopened")
+	}
+	collapsedRow := m.secondaryRow("gym", composersGroup)
+	if !strings.Contains(collapsedRow, "(0/2)") {
+		t.Errorf("collapsed gym Composers row = %q, want it to count its 2 stacks as (0/2)", collapsedRow)
 	}
 	if indexOf(m.tree, func(it treeItem) bool { return it.kind == itemStack && it.primary == "gym" }) >= 0 {
 		t.Fatal("collapsed Composers still shows its stack rows")
