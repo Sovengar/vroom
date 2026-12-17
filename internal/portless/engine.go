@@ -35,6 +35,10 @@ func (c *Client) Start(ctx context.Context) error {
 	if !c.HasBinary() {
 		return errors.New(ReasonPortlessMissing)
 	}
+	// Idempotent: an already-running proxy is left untouched (autostart and a manual toggle can race).
+	if st := c.Status(ctx); st.Running {
+		return nil
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}

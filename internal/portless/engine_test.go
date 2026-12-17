@@ -12,11 +12,13 @@ import (
 func TestEngineLifecycleReadsProxyPort(t *testing.T) {
 	dir := t.TempDir()
 	portFile := filepath.Join(dir, "proxy.port")
+	starts := 0
 	c := New(
 		WithBinary("/fake/portless"),
 		WithStateDir(dir),
 		WithExec(func(_ context.Context, _ string, args ...string) (string, int, error) {
 			if len(args) >= 2 && args[0] == "proxy" && args[1] == "start" {
+				starts++
 				if err := os.WriteFile(portFile, []byte("1355\n"), 0o644); err != nil {
 					return "", 1, err
 				}
