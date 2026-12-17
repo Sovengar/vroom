@@ -24,7 +24,7 @@ Load for vroom services, stacks, lifecycle, logs, status, or `.vroom.toml`.
 ## Config File
 
 `~/.config/vroom/config.toml` (`$XDG_CONFIG_HOME` honoured, `$VROOM_CONFIG` overrides).
-Keys: `[ask]` (launcher/direction/target/prompt/agents), `[scanner]` (`root`, `depth`), `[keybindings]`, `[repos]`.
+Keys: `[ask]` (launcher/direction/target/prompt/agents), `[scanner]` (`root`, `depth`), `[proxy]` (`engine`, `autostart`, `start_args`), `[keybindings]`, `[repos]`.
 
 - `[repos."<absolute dir>"]` is a WHOLE manifest (same keys as `.vroom.toml`:
   `name`, `port`, `primary_group`, `secondary_group`, `url_generation`,

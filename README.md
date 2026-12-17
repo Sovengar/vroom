@@ -97,6 +97,15 @@ portless is a Node CLI and **requires Node >= 24**. It is resolved in this order
 under a service manager whose environment is not your login shell, so a `portless`
 "node" in PATH is not guaranteed).
 
+vroom can start/stop the proxy from the TUI: the Projects box title shows an engine icon (`●` running, `○` stopped, `⚠` unavailable) and `P` toggles it. The adapter is selected in `~/.config/vroom/config.toml`:
+
+```toml
+[proxy]
+engine = "portless"          # adapter name; unknown engines show ⚠ without breaking startup
+autostart = false            # true starts the engine when the TUI opens
+start_args = ["proxy", "start", "-p", "1355", "--no-tls"]
+```
+
 Without portless, without a running proxy, or with too old Node: vroom warns **once**
 and the service **starts anyway**. The health of a service never depends on its route existing.
 

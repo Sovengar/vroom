@@ -24,7 +24,8 @@ func truncANSI(s string, w int) string {
 }
 
 func (m Model) renderDashboard() string {
-	left := frameBoxLines("Projects", strings.Join(fitLines(padLines(m.treeColumnLines(), m.bodyH), treeWidth), "\n"), treeWidth+boxFrame)
+	leftTitle := frameTitle("Projects") + " " + m.proxyBadge() + " "
+	left := frameBoxLinesWithTitle(leftTitle, strings.Join(fitLines(padLines(m.treeColumnLines(), m.bodyH), treeWidth), "\n"), treeWidth+boxFrame)
 	right := m.rightColumnLines()
 
 	var b strings.Builder
@@ -48,11 +49,15 @@ func frameTitle(text string) string {
 
 // width is the total box width and content must already be trimmed to width-boxFrame, or the compositor re-wraps and changes the height.
 func frameBoxLines(title, content string, width int) []string {
+	return frameBoxLinesWithTitle(frameTitle(title), content, width)
+}
+
+func frameBoxLinesWithTitle(styledTitle, content string, width int) []string {
 	return strings.Split(bordered.RenderWithTitleEx(
 		lipgloss.RoundedBorder(),
 		borderFg,
 		bordered.AlignLeft,
-		frameTitle(title),
+		styledTitle,
 		content,
 		width,
 	), "\n")

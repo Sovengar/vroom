@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"vroom/internal/manifest"
+	"vroom/internal/proxy"
 )
 
-const HostSuffix = ".localhost"
+const HostSuffix = proxy.HostSuffix
 
 // Measured: portless rejects underscores, spaces, colons and accents, and silently truncates at a slash, so "Feat/My_Branch.proj" once registered as feat.localhost - another project's name.
 var sanitiser = regexp.MustCompile(`[^a-z0-9.-]+`)
@@ -17,16 +18,7 @@ var sanitiser = regexp.MustCompile(`[^a-z0-9.-]+`)
 var consecutiveDots = regexp.MustCompile(`\.{2,}`)
 
 // Hostname normalizes exactly like portless does, so a name already ending in HostSuffix is not doubled and either form works for alias and --remove.
-func Hostname(name string) string {
-	n := sanitizeName(name)
-	if n == "" {
-		return ""
-	}
-	if strings.HasSuffix(n, HostSuffix) {
-		return n
-	}
-	return n + HostSuffix
-}
+func Hostname(name string) string { return proxy.Hostname(name) }
 
 func sanitizeName(name string) string {
 	n := strings.ToLower(strings.TrimSpace(name))

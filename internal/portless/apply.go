@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vroom/internal/manifest"
+	"vroom/internal/proxy"
 )
 
 // Releaser exists because Release builds its own client, so without an injection point deleting its call sites left the suite green.
@@ -60,37 +61,11 @@ func Release(r Releaser, name string) bool {
 	return err == nil || errors.Is(err, ErrRouteAbsent)
 }
 
-// Result is deliberately tri-state: Url is published only when it was seen working, because an agent reading an unverified url connects to something else.
-type Result struct {
-	Name   string
-	Host   string
-	Status string
-	Url    string
-	Reason string
-	Port   int
-	// Written is not the same as verified: an unverified route is still ours and must keep its handle.
-	Registered bool
-	// HeldPort is the port a conflicting route points at, so a fallback warning can say WHO holds the stable name; 0 when there was no conflict to read.
-	HeldPort int
-}
+// Result and Ownership are the shared proxy contract so adapters and UI do not depend on portless types.
+type Result = proxy.Result
+type Ownership = proxy.Ownership
 
-func (r Result) Succeeded() bool { return r.Status == StatusRegistered }
-
-func Degraded(name, reason string) Result {
-	return Result{Name: name, Host: Hostname(name), Status: StatusDegraded, Reason: reason}
-}
-
-// Ownership is a revocable lease, not a port: a persisted port never expires, so anyone reusing the name with it would inherit the right to be stomped.
-type Ownership struct {
-	Owned bool
-	// Port is the port recorded at registration, never the live one: it is the proof the name is still ours.
-	Port int
-}
-
-// Authorises exists as a method because a port match alone is the bug: ownership is what authorises, and only while it is unrevoked.
-func (o Ownership) Authorises(existing int) bool {
-	return o.Owned && o.Port > 0 && o.Port == existing
-}
+func Degraded(name, reason string) Result { return proxy.Degraded(name, reason) }
 
 // Apply registers the route and reports what it could PROVE, never what was asked; no failure may reach startup, because service health never depends on its route.
 func (c *Client) Apply(name string, port int, prev Ownership) Result {
@@ -132,25 +107,17 @@ func (c *Client) ApplyContext(ctx context.Context, name string, port int, prev O
 	switch {
 	case err != nil:
 		// Cannot even read back: assert nothing, but the write happened, so ownership is kept.
-		return registered.withReason(classify(err))
+		return registered.WithReason(classify(err))
 	case !found:
-		return registered.withReason(ReasonRouteNotServed)
+		return registered.WithReason(ReasonRouteNotServed)
 	case published != port:
-		return registered.withReason(ReasonRouteConflict)
+		return registered.WithReason(ReasonRouteConflict)
 	}
 
 	// The write happened just above, so EVERY degradation verify can return is a post-write verdict: Apply, which did the write, is the one that stamps ownership on it. verify stays a pure probe (reconcile also calls it read-only), so it does not claim a write it did not do; stamping here is what keeps the answered-404 path's handle, so stop/Retire/reconcile can revoke a route that was written but not served.
 	res := c.verify(ctx, name, port)
 	res.Registered = true
 	return res
-}
-
-// withReason degrades the state without undoing the fact: a route written while the proxy was down is still ours.
-func (r Result) withReason(reason string) Result {
-	r.Status = StatusDegraded
-	r.Reason = reason
-	r.Url = ""
-	return r
 }
 
 // verify probes https then http instead of assuming a scheme, so the TLS/443 case needs no guess and the round cost is the two schemes. It retries for verifyWait because a freshly written route reaches the proxy's cache asynchronously: through the fs.watch debounce when the watcher works, or through the 3s polling fallback when it does not, and a single immediate probe would read the stale cache and degrade a route the proxy is about to serve (the exact CI failure: an inotify-starved runner falls back to polling). The wait is the caller's to cut: ctx cancellation stops the retries at once.

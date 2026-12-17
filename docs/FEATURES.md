@@ -420,7 +420,9 @@ with no manifest edits and nothing to remember.
   survive the terminal closing. It returns JSON on stdout for AI agents to consume.
 - **portless** is an external tool that provides portless routes: aliases like
   `http://feature-a.portless-demo.localhost:1355` that point to a real port on
-  localhost. vroom neither starts nor owns that proxy; it only registers aliases in it.
+  localhost. vroom routes through a `proxy.Engine` adapter: it registers aliases and,
+  with the TUI `P` toggle (or `[proxy] autostart = true`), can start/stop the configured
+  engine; the box title shows `●` running, `○` stopped or `⚠` unavailable.
 - **Git worktrees** are copies of the same repo on different branches, each with its
   own working directory. vroom treats them as independent services.
 - **Walkthrough prerequisites:** portless proxy running on `:1355`, vroom binary
@@ -628,7 +630,7 @@ instead of the other answers a different question.
 
 #### Requirements
 
-- portless installed and its **proxy running** (vroom never starts or manages it).
+- portless installed and its **proxy running** (start it from the TUI with `P`, or configure `[proxy] autostart = true`).
 - A hostname generation (`by_hostname`, `by_workspace_hostname`,
   `by_hostname_or_workspace`) requires `port > 0` (the app's `PORT=${PORT:-N}`
   fallback).

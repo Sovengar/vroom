@@ -29,6 +29,8 @@ import (
 	"vroom/internal/mise"
 	"vroom/internal/orchestrate"
 	"vroom/internal/process"
+	"vroom/internal/proxy"
+	"vroom/internal/proxy/engines"
 	"vroom/internal/scanner"
 	"vroom/internal/startsvc"
 	"vroom/internal/state"
@@ -204,6 +206,10 @@ type Model struct {
 	composeFiles []*orchestrate.ComposeFile
 	engine       *orchestrate.Engine
 
+	proxyEngine  proxy.Engine
+	proxyStatus  proxy.EngineStatus
+	proxyPending bool
+
 	bodyH        int
 	bodyOuterH   int
 	rightW       int
@@ -373,6 +379,8 @@ func New(store *state.Store, manager process.Manager, root string) Model {
 			m.collapsed[k] = v
 		}
 	}
+	m.proxyEngine = engines.For(cfg.Proxy.Engine, cfg.Proxy.StartArgs)
+	m.proxyStatus = m.proxyEngine.Status(context.Background())
 	m.tree = m.buildTree()
 	m.updateLayout()
 	// SoftWrap: the viewport truncates ANSI-aware, so a long line must wrap instead of losing its style.
@@ -703,13 +711,17 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(
+	cmds := []tea.Cmd{
 		refreshCmd(m.store, m.manager, m.projects),
 		tickCmd(),
 		consoleTickCmd(),
 		func() tea.Msg { return m.spinner.Tick() },
 		func() tea.Msg { return m.startSpinner.Tick() },
-	)
+	}
+	if m.cfg.Proxy.Autostart && m.proxyEngine != nil && m.proxyStatus.Available && !m.proxyStatus.Running {
+		cmds = append(cmds, proxyActionCmd(m.proxyEngine, "start"))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -747,6 +759,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.messageExpiresAt.IsZero() && time.Now().After(m.messageExpiresAt) {
 			m.clearMessage()
 		}
+		m.refreshProxyStatus()
 		cmds := []tea.Cmd{refreshCmd(m.store, m.manager, m.projects), tickCmd()}
 		if p := m.selected(); p != nil && p.Configured && m.isRunning(p.Path) {
 			cmds = append(cmds, threadsCmd(p.Path, m.services[p.Path].Meta.Pid))
@@ -913,6 +926,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.notify(fmt.Sprintf("stack %s launched", msg.result.Stack))
 			m.recordStackEventByName(msg.result.Stack, true)
+		}
+		return m, nil
+
+	case proxyResultMsg:
+		m.proxyPending = false
+		m.refreshProxyStatus()
+		if msg.err != nil {
+			m.notify("proxy " + msg.action + " failed: " + msg.err.Error())
+		} else if msg.action == "stop" {
+			m.notify("proxy stopped")
+		} else {
+			m.notify("proxy running")
 		}
 		return m, nil
 
@@ -1107,6 +1132,8 @@ func (m Model) handleKey(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.openLogEditor()
 	case "refresh":
 		return m, m.refreshBatch()
+	case "proxy":
+		return m.toggleProxy()
 	}
 	if key == "o" { // fixed alias for logs unless the config claims it
 		return m.openLogEditor()
@@ -2179,6 +2206,7 @@ func dashboardHelp2(width int, kb map[string]string) string {
 		helpSeg(kb, "stream", "stream"),
 		helpSeg(kb, "logs", "logfile"),
 		helpSeg(kb, "refresh", "refresh"),
+		helpSeg(kb, "proxy", "proxy"),
 		"1-7 tabs",
 	}, " · ")
 	compact := strings.Join([]string{

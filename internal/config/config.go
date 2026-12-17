@@ -38,9 +38,17 @@ type ScannerConfig struct {
 	Depth int    `toml:"depth"`
 }
 
+// ProxyConfig selects the routing engine adapter and its lifecycle policy. StartArgs is the adapter argv tail (for portless: ["proxy","start"]).
+type ProxyConfig struct {
+	Engine    string   `toml:"engine"`
+	Autostart bool     `toml:"autostart"`
+	StartArgs []string `toml:"start_args"`
+}
+
 type Config struct {
 	Ask     AskConfig     `toml:"ask"`
 	Scanner ScannerConfig `toml:"scanner"`
+	Proxy   ProxyConfig   `toml:"proxy"`
 	// Repos holds whole manifests keyed by absolute directory, so a project can be declared (or corrected) without committing .vroom.toml — the case of a public repo. The key wins over the file: presence of an entry REPLACES the manifest, it does not merge field by field, because a half-merged manifest is a manifest nobody can read off a single file.
 	Repos       map[string]manifest.Manifest `toml:"repos"`
 	Keybindings map[string]string            `toml:"keybindings"`
@@ -62,6 +70,7 @@ func DefaultKeybindings() map[string]string {
 		"bottom":     "G",
 		"logs":       "l",
 		"refresh":    "r",
+		"proxy":      "P",
 	}
 }
 
@@ -114,6 +123,9 @@ func Defaults() Config {
 		},
 		Scanner: ScannerConfig{
 			Depth: 4,
+		},
+		Proxy: ProxyConfig{
+			Engine: "portless",
 		},
 		Keybindings: DefaultKeybindings(),
 	}
@@ -176,6 +188,9 @@ func withDefaults(cfg Config) Config {
 	}
 	if cfg.Scanner.Depth <= 0 {
 		cfg.Scanner.Depth = 4
+	}
+	if cfg.Proxy.Engine == "" {
+		cfg.Proxy.Engine = "portless"
 	}
 	if cfg.Keybindings == nil {
 		cfg.Keybindings = DefaultKeybindings()
@@ -275,6 +290,9 @@ func (c *Config) Validate() error {
 		if a.Cmd == "" {
 			return fmt.Errorf("ask.agents.%s without cmd", name)
 		}
+	}
+	if c.Proxy.Engine == "" {
+		return fmt.Errorf("proxy.engine must not be empty")
 	}
 	return validateKeybindings(c.Keybindings)
 }

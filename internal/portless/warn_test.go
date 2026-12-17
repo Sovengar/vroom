@@ -307,7 +307,7 @@ func TestWithReasonConservaElHechoYQuitaLaUrl(t *testing.T) {
 		Status: StatusRegistered, Url: "https://svc.localhost", Registered: true,
 	}
 
-	got := base.withReason(ReasonProxyNotRunning)
+	got := base.WithReason(ReasonProxyNotRunning)
 
 	if got.Status != StatusDegraded {
 		t.Errorf("Status = %q, want degraded", got.Status)

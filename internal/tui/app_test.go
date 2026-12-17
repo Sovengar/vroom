@@ -1195,7 +1195,7 @@ func TestHelpWording(t *testing.T) {
 
 func TestHelpDefaultsDerived(t *testing.T) {
 	want1 := "/ filter · shift+click select · ! shell · q quit · s start/stop · R restart · b build · i install"
-	want2 := "j/k move · enter collapse · t tasks · a ask · C clear · c stream · l logfile · r refresh · 1-7 tabs"
+	want2 := "j/k move · enter collapse · t tasks · a ask · C clear · c stream · l logfile · r refresh · P proxy · 1-7 tabs"
 	if got := dashboardHelp1(200, nil); got != want1 {
 		t.Errorf("help1 defaults = %q, want %q", got, want1)
 	}

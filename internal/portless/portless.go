@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"vroom/internal/proxy"
 )
 
 // DefaultTimeout bounds every binary call and probe because degradation must never be worse than not having the feature.
@@ -32,29 +33,26 @@ const DefaultVerifyWait = 3500 * time.Millisecond
 // large enough not to spin the proxy while the polling fallback counts down its 3s.
 const verifyPollInterval = 250 * time.Millisecond
 
-// Route status as published in JSON: registered means the URL was actually seen working, nothing less.
+// Route status and degradation reasons live in internal/proxy so adapters share one vocabulary.
 const (
-	StatusRegistered = "registered"
-	StatusDegraded   = "degraded"
+	StatusRegistered = proxy.StatusRegistered
+	StatusDegraded   = proxy.StatusDegraded
 )
 
-// Degradation reasons are machine-readable because agents branch on them, so they stay stable and terse.
 const (
-	ReasonPortlessMissing  = "portless_not_found"
-	ReasonPortlessFailed   = "portless_failed"
-	ReasonPortlessTimeout  = "portless_timeout"
-	ReasonProxyNotRunning  = "proxy_not_running"
-	ReasonProxyUnreachable = "proxy_unreachable"
-	ReasonRouteConflict    = "route_conflict"
-	ReasonPortUnresolved   = "port_unresolved"
-	ReasonInvalidName      = "route_invalid_name"
-	ReasonRouteNotServed   = "route_not_served"
-	// ReasonCancelled: the caller cancelled the propagation window, so nothing about the route was proven — distinct from route_not_served, which is a route the proxy answered for and still does not serve.
-	ReasonCancelled = "cancelled"
+	ReasonPortlessMissing  = proxy.ReasonPortlessMissing
+	ReasonPortlessFailed   = proxy.ReasonPortlessFailed
+	ReasonPortlessTimeout  = proxy.ReasonPortlessTimeout
+	ReasonProxyNotRunning  = proxy.ReasonProxyNotRunning
+	ReasonProxyUnreachable = proxy.ReasonProxyUnreachable
+	ReasonRouteConflict    = proxy.ReasonRouteConflict
+	ReasonPortUnresolved   = proxy.ReasonPortUnresolved
+	ReasonInvalidName      = proxy.ReasonInvalidName
+	ReasonRouteNotServed   = proxy.ReasonRouteNotServed
+	ReasonCancelled        = proxy.ReasonCancelled
 )
 
-// ErrProxyNotRunning: the proxy was there and stopped, a fact distinct from a declared port that refuses connections; both degrade without a url.
-var ErrProxyNotRunning = errors.New("portless: no proxy running (proxy.port absent)")
+var ErrProxyNotRunning = proxy.ErrProxyNotRunning
 
 // ProbeOnce is the seam the tests drive against a real listener: a closed port returns an error, never a status.
 func ProbeOnce(scheme, hostname string, proxyPort int, path string, timeout time.Duration) (int, error) {
@@ -78,6 +76,7 @@ type Client struct {
 	timeout  time.Duration
 	// verifyWait is how long Apply keeps probing a route the proxy answered 404 for: 0 keeps the old single-probe behaviour and lets the deterministic fakes assert the degradation without a delay.
 	verifyWait time.Duration
+	startArgs  []string
 }
 
 type ClientOption func(*Client)
@@ -95,11 +94,19 @@ func WithTimeout(d time.Duration) ClientOption { return func(c *Client) { c.time
 // WithVerifyWait overrides the propagation window Apply tolerates; 0 restores the single immediate probe the deterministic fakes rely on.
 func WithVerifyWait(d time.Duration) ClientOption { return func(c *Client) { c.verifyWait = d } }
 
+// WithStartArgs overrides the argv tail passed to the portless binary when the engine starts the proxy; default is "proxy start".
+func WithStartArgs(args []string) ClientOption {
+	return func(c *Client) { c.startArgs = append([]string(nil), args...) }
+}
+
 // New takes the binary and state dir already resolved by the caller and only defaults the seams, so path resolution stays in one place.
 func New(opts ...ClientOption) *Client {
-	c := &Client{timeout: DefaultTimeout, verifyWait: DefaultVerifyWait}
+	c := &Client{timeout: DefaultTimeout, verifyWait: DefaultVerifyWait, startArgs: []string{"proxy", "start"}}
 	for _, o := range opts {
 		o(c)
+	}
+	if len(c.startArgs) == 0 {
+		c.startArgs = []string{"proxy", "start"}
 	}
 	if c.exec == nil {
 		c.exec = execCommand
