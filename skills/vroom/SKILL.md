@@ -38,6 +38,11 @@ Keys: `[ask]` (launcher/direction/target/prompt/agents), `[scanner]` (`root`, `d
   empty); a config-declared project appears like any other row
   (`configured: true`, `declared_port`).
 
+## Tree Groups
+
+`primary_group` and `secondary_group` render collapsible categories in the TUI.
+A category with only one member hides its header; the project appears directly under its parent.
+
 ## Stack Rule
 
 Run `vroom launch --list` before an unfamiliar stack. Stages run in order and services inside a stage run concurrently. Use `--dry` to inspect a stack before starting it.

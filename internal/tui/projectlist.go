@@ -62,25 +62,52 @@ func (m Model) buildTree() []treeItem {
 		visible = append(visible, e)
 	}
 
+	// A category with a single member has no header: the row would add a level of nesting without organizing anything.
+	type groupPair struct{ primary, secondary string }
+	primaryCount := make(map[string]int)
+	secondaryCount := make(map[groupPair]int)
+	for _, e := range visible {
+		if e.Primary == "" {
+			continue
+		}
+		primaryCount[e.Primary]++
+		if e.Secondary != "" {
+			secondaryCount[groupPair{e.Primary, e.Secondary}]++
+		}
+	}
+	for _, s := range stacks {
+		primaryCount[s.PrimaryGroup]++
+	}
+
 	items := make([]treeItem, 0, len(visible)+nStacks+1)
 	skipPrimary := ""
 	skipSecondary := ""
 
 	for i, e := range visible {
-		if group.IsPrimaryHeader(visible, i) {
-			items = append(items, treeItem{kind: itemPrimary, primary: e.Primary})
+		primary, secondary := e.Primary, e.Secondary
+		if primary != "" && primaryCount[primary] < 2 {
+			primary = ""
+		}
+		if primary == "" {
+			secondary = ""
+		} else if secondary != "" && secondaryCount[groupPair{e.Primary, secondary}] < 2 {
+			secondary = ""
+		}
+
+		if primary != "" && group.IsPrimaryHeader(visible, i) {
+			items = append(items, treeItem{kind: itemPrimary, primary: primary})
 			skipPrimary, skipSecondary = "", ""
-			if m.collapsed[e.Primary] {
-				skipPrimary = e.Primary
+			if m.collapsed[primary] {
+				skipPrimary = primary
 				continue
 			}
 		}
-		if skipPrimary != "" && e.Primary == skipPrimary {
+		if skipPrimary != "" && primary == skipPrimary {
 			continue
 		}
-		key := m.secondaryKey(e.Primary, e.Secondary)
-		if e.Secondary != "" && group.IsSecondaryHeader(visible, i) {
-			items = append(items, treeItem{kind: itemSecondary, primary: e.Primary, secondary: e.Secondary})
+		key := m.secondaryKey(primary, secondary)
+		if secondary != "" && group.IsSecondaryHeader(visible, i) {
+			items = append(items, treeItem{kind: itemSecondary, primary: primary, secondary: secondary})
 			if m.collapsed[key] {
 				skipSecondary = key
 				continue
@@ -90,7 +117,7 @@ func (m Model) buildTree() []treeItem {
 		if skipSecondary != "" && key == skipSecondary {
 			continue
 		}
-		items = append(items, m.repoBlock(e.Project, e.Primary, e.Secondary, children, false)...)
+		items = append(items, m.repoBlock(e.Project, primary, secondary, children, false)...)
 	}
 
 	synthetic := make([]string, 0, len(children))

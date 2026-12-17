@@ -204,7 +204,7 @@ staging guarantees infrastructure is up before the services that need it.
   up to `[scanner] depth` (default 4). Hidden directories and
   `node_modules`/`vendor`/`target`/`dist`/`build` are skipped.
 - **`primary_group` / `secondary_group`** build a two-level tree with
-  collapsible headers; collapsed state **persists** across sessions
+  collapsible headers; a category with only one member hides its header and shows the project directly under its parent. Collapsed state **persists** across sessions
   (`collapsed.json`). A group header shows `group (running/total)`.
 - **`/`** opens a live filter over names *and* group names (case-insensitive):
   `enter` applies and closes, `esc` clears and closes (and only quits when there

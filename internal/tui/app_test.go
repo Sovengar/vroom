@@ -1441,8 +1441,10 @@ func newNestedTestModel(t *testing.T) Model {
 	write("tienda-inventory/.vroom.toml", mf("tienda-inventory", "tienda", "", "python3 app.py", "8083"))
 	write("tienda-web/package.json", "{}\n")
 	write("tienda-web/.vroom.toml", mf("tienda-web", "tienda", "frontend", "node server.js", "5173"))
+	write("tienda-catalog/.vroom.toml", mf("tienda-catalog", "tienda", "frontend", "node server.js", "5174"))
 	write("otros-api/go.mod", "module otros\n")
 	write("otros-api/.vroom.toml", mf("otros-api", "otros", "backend", "go run main.go", "8091"))
+	write("otros-billing/.vroom.toml", mf("otros-billing", "otros", "backend", "go run main.go", "8092"))
 	write("suelto/go.mod", "module suelto\n")
 
 	m := New(state.NewStoreAt(t.TempDir()), &stubManager{}, root)
@@ -1550,8 +1552,8 @@ func TestPrimaryCountIncludesSecondaries(t *testing.T) {
 	m.cursor = findPrimary(m, "tienda")
 	m2, _ := press(m, "enter")
 	tree, _ := m2.treeLines()
-	if !strings.Contains(strings.Join(tree, "\n"), "tienda (1/4)") {
-		t.Errorf("primary should count 4 members (backend 2 + inventory + frontend 1): %q",
+	if !strings.Contains(strings.Join(tree, "\n"), "tienda (1/5)") {
+		t.Errorf("primary should count 5 members (backend 2 + inventory + frontend 2): %q",
 			strings.Join(tree, "\n"))
 	}
 }
@@ -1577,7 +1579,7 @@ func TestPrimaryToggleAllSecondaries(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("s on primary with stopped should emit starts")
 	}
-	for _, name := range []string{"tienda-api", "tienda-billing", "tienda-inventory", "tienda-web"} {
+	for _, name := range []string{"tienda-api", "tienda-billing", "tienda-inventory", "tienda-web", "tienda-catalog"} {
 		if sv := m2.services[pathOfSelectedNamed(t, m2, name)]; sv.Status != statusStarting {
 			t.Errorf("%s: status = %s, want starting", name, sv.Status)
 		}
@@ -2144,7 +2146,7 @@ func TestConsoleSoftWrapKeepsStyle(t *testing.T) {
 	}
 }
 
-// writeFilterTree adds a "frontend" secondary to tienda-web so filter-on-secondary can be exercised.
+// writeFilterTree gives tienda a two-member "frontend" secondary so filter-on-secondary exercises a visible category header.
 func writeFilterTree(t *testing.T) string {
 	t.Helper()
 	root := writeTestTree(t, false)
@@ -2152,10 +2154,18 @@ func writeFilterTree(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "tienda-web", ".vroom.toml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	catalogDir := filepath.Join(root, "catalogo-web")
+	if err := os.MkdirAll(catalogDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	catalog := "name = \"catalogo-web\"\nprimary_group = \"tienda\"\nsecondary_group = \"frontend\"\ncommands.start.run = \"node server.js\"\nport = 5174\n"
+	if err := os.WriteFile(filepath.Join(catalogDir, ".vroom.toml"), []byte(catalog), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 
-// newFilterTestModel: the tree is suelto plus tienda > {tienda-api, frontend > tienda-web}.
+// newFilterTestModel: the tree is suelto plus tienda > {tienda-api, frontend > tienda-web, catalogo-web}.
 func newFilterTestModel(t *testing.T) Model {
 	t.Helper()
 	isolateConfig(t)
@@ -2230,17 +2240,17 @@ func TestFilterMatchSecondary(t *testing.T) {
 	m := newFilterTestModel(t)
 	m2, _ := press(m, "/")
 	m3 := typeFilter(m2, "front")
-	if len(m3.tree) != 3 {
-		t.Fatalf("rows = %d, want 3", len(m3.tree))
+	if len(m3.tree) != 4 {
+		t.Fatalf("rows = %d, want 4", len(m3.tree))
 	}
 	if findSecondary(m3, "tienda", "frontend") < 0 {
 		t.Error("frontend header should appear with the front filter")
 	}
-	if findCursor(m3, "tienda-web") < 0 {
-		t.Error("tienda-web should match by its secondary")
+	if findCursor(m3, "tienda-web") < 0 || findCursor(m3, "catalogo-web") < 0 {
+		t.Error("tienda-web and catalogo-web should match by their secondary")
 	}
 	if findCursor(m3, "tienda-api") != -1 || findCursor(m3, "suelto") != -1 {
-		t.Error("only tienda-web should match front")
+		t.Error("only frontend members should match front")
 	}
 }
 
@@ -2248,11 +2258,11 @@ func TestFilterHeadersOnlyWithMembers(t *testing.T) {
 	m := newFilterTestModel(t)
 	m2, _ := press(m, "/")
 	m3 := typeFilter(m2, "api")
-	if len(m3.tree) != 2 {
-		t.Fatalf("rows = %d, want 2", len(m3.tree))
+	if len(m3.tree) != 1 {
+		t.Fatalf("rows = %d, want 1: a single matching member has no category header", len(m3.tree))
 	}
-	if findSecondary(m3, "tienda", "frontend") != -1 {
-		t.Error("frontend header should not appear without matching members")
+	if findPrimary(m3, "tienda") != -1 || findSecondary(m3, "tienda", "frontend") != -1 {
+		t.Error("headers should not appear for a single matching member")
 	}
 	if findCursor(m3, "tienda-api") < 0 {
 		t.Error("tienda-api should match")

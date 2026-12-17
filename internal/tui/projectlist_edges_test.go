@@ -240,6 +240,58 @@ func TestGroupPrimaryAndSecondaryOfProjectWithoutManifestDoNotPanic(t *testing.T
 	}
 }
 
+func TestBuildTreeHidesSingleMemberCategories(t *testing.T) {
+	project := func(path string, primary, secondary string) scanner.Project {
+		return scanner.Project{
+			Path:       path,
+			Name:       path,
+			Configured: true,
+			Manifest:   manifestGroup(primary, secondary),
+		}
+	}
+	m := Model{entries: []group.Entry{
+		{Primary: "gym", Secondary: "backend", Project: project("gym-backend", "gym", "backend")},
+		{Primary: "gym", Secondary: "frontend", Project: project("gym-frontend", "gym", "frontend")},
+		{Primary: "solo", Project: project("solo", "solo", "")},
+		{Primary: "shop", Secondary: "backend", Project: project("shop-api", "shop", "backend")},
+		{Primary: "shop", Secondary: "backend", Project: project("shop-worker", "shop", "backend")},
+		{Primary: "shop", Secondary: "frontend", Project: project("shop-web", "shop", "frontend")},
+	}}
+
+	var primaries, secondaries, projects []string
+	for _, it := range m.buildTree() {
+		switch it.kind {
+		case itemPrimary:
+			primaries = append(primaries, it.primary)
+		case itemSecondary:
+			secondaries = append(secondaries, it.primary+"/"+it.secondary)
+		case itemProject:
+			projects = append(projects, it.project.Name)
+			if it.project.Name == "gym-backend" || it.project.Name == "gym-frontend" {
+				if it.secondary != "" {
+					t.Errorf("%s must not carry a hidden secondary category, got %q", it.project.Name, it.secondary)
+				}
+				if it.primary != "gym" {
+					t.Errorf("%s must stay under gym, got %q", it.project.Name, it.primary)
+				}
+			}
+			if it.project.Name == "solo" && it.primary != "" {
+				t.Errorf("solo must not carry a hidden primary category, got %q", it.primary)
+			}
+		}
+	}
+
+	if strings.Join(primaries, ",") != "gym,shop" {
+		t.Errorf("primary headers = %v, want gym,shop (solo has one member)", primaries)
+	}
+	if strings.Join(secondaries, ",") != "shop/backend" {
+		t.Errorf("secondary headers = %v, want only shop/backend (gym and shop/frontend have one member)", secondaries)
+	}
+	if strings.Join(projects, ",") != "gym-backend,gym-frontend,solo,shop-api,shop-worker,shop-web" {
+		t.Errorf("projects = %v", projects)
+	}
+}
+
 func manifestGroup(primary, secondary string) *manifest.Manifest {
 	return &manifest.Manifest{
 		Name:           "p",

@@ -226,6 +226,8 @@ func TestNestedWorktreeOperable(t *testing.T) {
 
 func TestRepoCollapsePersistedAndNamespaced(t *testing.T) {
 	projects, repo, _, _ := repoFixture(t)
+	peer := filepath.Join(t.TempDir(), "peer")
+	projects = append(projects, scanner.Project{Path: peer, Name: "peer", Configured: true, Manifest: manifestNamed("peer", "X")})
 	m := newRepoModel(t, projects, map[string]bool{repoKey(repo): true})
 	if !m.repoExpanded(repo) {
 		t.Fatal("repo must be restored expanded")
@@ -262,6 +264,9 @@ func TestRepoKeyDoesNotCollideWithGroupKey(t *testing.T) {
 			projects[i].Manifest.PrimaryGroup = groupKey
 		}
 	}
+	projects = append(projects, scanner.Project{
+		Path: filepath.Join(t.TempDir(), "peer"), Name: "peer", Configured: true, Manifest: manifestNamed("peer", groupKey),
+	})
 	build := func() Model {
 		m := newRepoModel(t, projects, nil)
 		if findPrimary(m, groupKey) < 0 {
@@ -434,6 +439,9 @@ func TestOutOfRootWorktreeNestsUnderSyntheticContainer(t *testing.T) {
 
 func TestRepoKeepsGroup(t *testing.T) {
 	projects, _, _, _ := repoFixture(t)
+	projects = append(projects, scanner.Project{
+		Path: filepath.Join(t.TempDir(), "peer"), Name: "peer", Configured: true, Manifest: manifestNamed("peer", "X"),
+	})
 	m := newRepoModel(t, projects, nil)
 	if findPrimary(m, "X") < 0 {
 		t.Fatalf("group X block must exist: %+v", m.tree)
