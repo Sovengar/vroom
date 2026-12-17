@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -200,8 +201,8 @@ type Model struct {
 	termOpen bool
 	term     *termSession
 
-	composeFile *orchestrate.ComposeFile
-	engine      *orchestrate.Engine
+	composeFiles []*orchestrate.ComposeFile
+	engine       *orchestrate.Engine
 
 	bodyH        int
 	bodyOuterH   int
@@ -224,9 +225,16 @@ func (m *Model) clearMessage() {
 	m.message, m.messageExpiresAt = "", time.Time{}
 }
 
-// findComposeFile walks up from the project itself and stops at root, an already-seen dir, or a parent equal to itself (filepath.Dir("/") == "/", so the walk would never end).
-func findComposeFile(root string, projects []scanner.Project) (*orchestrate.ComposeFile, error) {
+// findComposeFiles walks up from every project and returns every .vroom-compose.toml found, deduplicated by path.
+// It never walks above root and keeps the results sorted so the TUI tree is deterministic.
+func findComposeFiles(root string, projects []scanner.Project) ([]*orchestrate.ComposeFile, error) {
 	seen := make(map[string]bool)
+	seenFiles := make(map[string]bool)
+	type foundFile struct {
+		path string
+		cf   *orchestrate.ComposeFile
+	}
+	var found []foundFile
 	for _, p := range projects {
 		dir := p.Path
 		for dir != "" {
@@ -235,8 +243,12 @@ func findComposeFile(root string, projects []scanner.Project) (*orchestrate.Comp
 			}
 			seen[dir] = true
 
-			if cf, err := orchestrate.ParseComposeFile(dir); err == nil {
-				return cf, nil
+			path := filepath.Join(dir, orchestrate.ComposeFileName)
+			if !seenFiles[path] {
+				seenFiles[path] = true
+				if cf, err := orchestrate.ParseComposeFile(dir); err == nil {
+					found = append(found, foundFile{path: path, cf: cf})
+				}
 			}
 			if dir == root {
 				break
@@ -248,7 +260,15 @@ func findComposeFile(root string, projects []scanner.Project) (*orchestrate.Comp
 			dir = parent
 		}
 	}
-	return nil, fmt.Errorf("no %s found in any project directory under %s", orchestrate.ComposeFileName, root)
+	if len(found) == 0 {
+		return nil, fmt.Errorf("no %s found in any project directory under %s", orchestrate.ComposeFileName, root)
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].path < found[j].path })
+	files := make([]*orchestrate.ComposeFile, len(found))
+	for i := range found {
+		files[i] = found[i].cf
+	}
+	return files, nil
 }
 
 func New(store *state.Store, manager process.Manager, root string) Model {
@@ -344,8 +364,8 @@ func New(store *state.Store, manager process.Manager, root string) Model {
 		}
 	}
 	m.entries = group.Arrange(projects)
-	if cf, err := findComposeFile(scanRoot, projects); err == nil {
-		m.composeFile = cf
+	if cfs, err := findComposeFiles(scanRoot, projects); err == nil {
+		m.composeFiles = cfs
 		m.engine = orchestrate.NewEngine(manager, store)
 	}
 	if persisted := store.LoadCollapsed(); len(persisted) > 0 {

@@ -156,13 +156,13 @@ func TestStacksForPrimaryFiltraPorGrupoYToleraAusenciaDeCompose(t *testing.T) {
 	}
 
 	// Each stack carries its own PrimaryGroup, which overrides the compose file's global group.
-	m.composeFile = &orchestrate.ComposeFile{
+	m.composeFiles = []*orchestrate.ComposeFile{{
 		PrimaryGroup: "tienda",
 		Stacks: []orchestrate.Stack{
 			{Name: "front", PrimaryGroup: "tienda"},
 			{Name: "otro", PrimaryGroup: "otra-cosa"},
 		},
-	}
+	}}
 	got := m.stacksForPrimary("tienda")
 	if len(got) != 1 || got[0].Name != "front" {
 		t.Errorf("stacksForPrimary(tienda) = %v, want only front", namesOfStacks(got))

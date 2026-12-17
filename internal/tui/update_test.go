@@ -575,7 +575,7 @@ func TestFindComposeFileSubeHastaElRootSinSalir(t *testing.T) {
 	isolateConfig(t)
 	root := writeTestTree(t, false)
 
-	if _, err := findComposeFile(root, nil); err == nil {
+	if _, err := findComposeFiles(root, nil); err == nil {
 		t.Error("without compose file it should give an error")
 	} else if !strings.Contains(err.Error(), orchestrate.ComposeFileName) {
 		t.Errorf("the error does not name the missing file: %q", err)
@@ -583,12 +583,12 @@ func TestFindComposeFileSubeHastaElRootSinSalir(t *testing.T) {
 
 	writeStr(t, filepath.Join(root, orchestrate.ComposeFileName), "primary_group = \"tienda\"\n")
 	projects := []scanner.Project{{Path: filepath.Join(root, "tienda-api"), Configured: true}}
-	cf, err := findComposeFile(root, projects)
+	cfs, err := findComposeFiles(root, projects)
 	if err != nil {
 		t.Fatalf("with compose in the root it did not find it: %v", err)
 	}
-	if cf.PrimaryGroup != "tienda" {
-		t.Errorf("PrimaryGroup = %q", cf.PrimaryGroup)
+	if cfs[0].PrimaryGroup != "tienda" {
+		t.Errorf("PrimaryGroup = %q", cfs[0].PrimaryGroup)
 	}
 
 	sub := filepath.Join(root, "grupo")
@@ -597,11 +597,17 @@ func TestFindComposeFileSubeHastaElRootSinSalir(t *testing.T) {
 	}
 	writeStr(t, filepath.Join(sub, orchestrate.ComposeFileName), "primary_group = \"intermedio\"\n")
 	nested := []scanner.Project{{Path: filepath.Join(sub, "app"), Configured: true}}
-	cf, err = findComposeFile(root, nested)
+	cfs, err = findComposeFiles(root, nested)
 	if err != nil {
 		t.Fatalf("with compose at an intermediate level it did not find it: %v", err)
 	}
-	if cf.PrimaryGroup != "intermedio" {
-		t.Errorf("found the wrong compose: PrimaryGroup = %q, want intermedio", cf.PrimaryGroup)
+	foundIntermediate := false
+	for _, cf := range cfs {
+		if cf.PrimaryGroup == "intermedio" {
+			foundIntermediate = true
+		}
+	}
+	if !foundIntermediate {
+		t.Errorf("did not find the intermediate compose in %+v", cfs)
 	}
 }

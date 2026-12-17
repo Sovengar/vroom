@@ -34,10 +34,8 @@ type treeItem struct {
 }
 
 func (m Model) buildTree() []treeItem {
-	nStacks := 0
-	if m.composeFile != nil {
-		nStacks = len(m.composeFile.Stacks)
-	}
+	stacks := m.allStacks()
+	nStacks := len(stacks)
 
 	children := make(map[string][]scanner.Project)
 	hasOwnRow := make(map[string]bool)
@@ -133,7 +131,7 @@ func (m Model) buildTree() []treeItem {
 	}
 
 	// Stacks look like a secondary group but are a separate concept: own code, own rendering, grouped under "Composers" without ever touching secondary_group.
-	if m.composeFile != nil {
+	if len(m.composeFiles) > 0 {
 		primaries := make([]string, 0)
 		seenPrimaries := make(map[string]bool)
 		for _, e := range visible {
@@ -142,7 +140,7 @@ func (m Model) buildTree() []treeItem {
 				primaries = append(primaries, e.Primary)
 			}
 		}
-		for _, s := range m.composeFile.Stacks {
+		for _, s := range stacks {
 			if !seenPrimaries[s.PrimaryGroup] {
 				seenPrimaries[s.PrimaryGroup] = true
 				primaries = append(primaries, s.PrimaryGroup)
@@ -240,12 +238,19 @@ func runningBadge(n int) string {
 	return " " + styleWorktreeRunning.Render(fmt.Sprintf("+%d", n))
 }
 
-func (m Model) stacksForPrimary(primary string) []orchestrate.Stack {
-	if m.composeFile == nil {
-		return nil
-	}
+func (m Model) allStacks() []orchestrate.Stack {
 	var out []orchestrate.Stack
-	for _, s := range m.composeFile.Stacks {
+	for _, cf := range m.composeFiles {
+		if cf != nil {
+			out = append(out, cf.Stacks...)
+		}
+	}
+	return out
+}
+
+func (m Model) stacksForPrimary(primary string) []orchestrate.Stack {
+	var out []orchestrate.Stack
+	for _, s := range m.allStacks() {
 		if s.PrimaryGroup == primary {
 			out = append(out, s)
 		}

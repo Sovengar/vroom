@@ -45,5 +45,5 @@ A category with only one member hides its header; the project appears directly u
 
 ## Stack Rule
 
-Run `vroom launch --list` before an unfamiliar stack. Stages run in order and services inside a stage run concurrently. Use `--dry` to inspect a stack before starting it.
+Run `vroom launch --list` before an unfamiliar stack. Stages run in order and services inside a stage run concurrently. Use `--dry` to inspect a stack before starting it. The TUI loads one `.vroom-compose.toml` per project group; `vroom launch` reads the compose file in the working directory.
 

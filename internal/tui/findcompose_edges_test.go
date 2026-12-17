@@ -23,11 +23,11 @@ func TestFindComposeFileTerminaEnLaRaizDelSistema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cf, err := findComposeFile(root, []scanner.Project{{Path: proyecto, Configured: true}})
+	cfs, err := findComposeFiles(root, []scanner.Project{{Path: proyecto, Configured: true}})
 	if err != nil {
-		t.Fatalf("findComposeFile: %v", err)
+		t.Fatalf("findComposeFiles: %v", err)
 	}
-	if cf == nil {
+	if len(cfs) != 1 {
 		t.Fatal("did not find the compose that is in the project's own directory")
 	}
 
@@ -38,8 +38,8 @@ func TestFindComposeFileTerminaEnLaRaizDelSistema(t *testing.T) {
 		_ = os.Remove(filepath.Join(d, orchestrate.ComposeFileName))
 	}
 
-	_, err = findComposeFile(root, []scanner.Project{{Path: vacio, Configured: true}})
+	_, err = findComposeFiles(root, []scanner.Project{{Path: vacio, Configured: true}})
 	if err == nil {
-		t.Error("findComposeFile found a compose climbing up to the system root")
+		t.Error("findComposeFiles found a compose climbing up to the system root")
 	}
 }

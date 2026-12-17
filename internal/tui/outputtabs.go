@@ -258,23 +258,25 @@ func (m Model) timelineLines(w int) []string {
 }
 
 func (m *Model) recordStackEventByName(name string, ok bool) {
-	if m.composeFile == nil {
-		return
-	}
-	for i := range m.composeFile.Stacks {
-		s := &m.composeFile.Stacks[i]
-		if s.Name != name {
+	for _, cf := range m.composeFiles {
+		if cf == nil {
 			continue
 		}
-		seen := make(map[string]bool)
-		for _, stage := range s.Stages {
-			for _, svc := range stage.Services {
-				if seen[svc] {
-					continue
-				}
-				seen[svc] = true
-				if p, err := orchestrate.LookupService(svc, m.projects); err == nil {
-					m.addEvent(p.Path, "stack", s.Name, 0, ok)
+		for i := range cf.Stacks {
+			s := &cf.Stacks[i]
+			if s.Name != name {
+				continue
+			}
+			seen := make(map[string]bool)
+			for _, stage := range s.Stages {
+				for _, svc := range stage.Services {
+					if seen[svc] {
+						continue
+					}
+					seen[svc] = true
+					if p, err := orchestrate.LookupService(svc, m.projects); err == nil {
+						m.addEvent(p.Path, "stack", s.Name, 0, ok)
+					}
 				}
 			}
 		}

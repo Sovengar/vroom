@@ -170,9 +170,12 @@ where its logs are — you ask about the bug, not about the setup.
 
 ## Orchestration stacks
 
-`.vroom-compose.toml` (in the working directory) declares named stacks of
-**stages**: stages run sequentially, the services inside a stage in parallel,
-each stage with its own `timeout` (default 30 s) and a health gate.
+`.vroom-compose.toml` declares named stacks of **stages**: stages run
+sequentially, the services inside a stage in parallel, each stage with its own
+`timeout` (default 30 s) and a health gate. Each project tree can define its own
+composer file; the TUI loads every `.vroom-compose.toml` it finds from the
+scanned projects, so several groups keep their stacks side by side. The CLI
+still reads the file in the working directory.
 
 ```bash
 vroom launch --list             # stacks found in the file
@@ -180,9 +183,10 @@ vroom launch <stack> [--dry]    # or <group>/<stack> to disambiguate
 vroom launch <stack>            # starts them, staged
 ```
 
-- In the TUI the stacks appear under a **`Composers`** secondary group (their
-  own concept — they never touch `primary_group`/`secondary_group` of the
-  services) and **`s` on the stack row** launches or stops all of them.
+- In the TUI each project's stacks appear under a **`Composers`** secondary
+  group of their `primary_group` (their own concept — they never touch
+  `primary_group`/`secondary_group` of the services) and **`s` on the stack
+  row** launches or stops all of them.
 - A name that exists in two groups is an **ambiguity error**, not a guess:
   use `group/stack`.
 - Each stage waits for its services' ports/health; a failing stage stops the

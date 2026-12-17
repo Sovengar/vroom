@@ -44,12 +44,12 @@ services = ["api"]
 			t.Fatal(err)
 		}
 
-		cf, err := findComposeFile(root, []scanner.Project{{Path: deep}})
+		cfs, err := findComposeFiles(root, []scanner.Project{{Path: deep}})
 		if err != nil {
 			t.Fatalf("did not find the root compose: %v", err)
 		}
-		if len(cf.Stacks) != 1 || cf.Stacks[0].Name != "from-root" {
-			t.Errorf("compose = %+v, want the root stack", cf.Stacks)
+		if len(cfs) != 1 || len(cfs[0].Stacks) != 1 || cfs[0].Stacks[0].Name != "from-root" {
+			t.Errorf("composes = %+v, want the root stack", cfs)
 		}
 	})
 
@@ -63,12 +63,13 @@ services = ["api"]
 			t.Fatal(err)
 		}
 
-		cf, err := findComposeFile(root, []scanner.Project{{Path: proj}})
+		cfs, err := findComposeFiles(root, []scanner.Project{{Path: proj}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cf.Stacks[0].Name != "from-group" {
-			t.Errorf("found %q: the nearest compose wins", cf.Stacks[0].Name)
+		names := composeStackNames(cfs)
+		if len(names) != 2 || names[0] != "from-root" || names[1] != "from-group" {
+			t.Errorf("found %v: both nested and root composers must load", names)
 		}
 	})
 
@@ -77,12 +78,21 @@ services = ["api"]
 		writeStr(t, filepath.Join(root, orchestrate.ComposeFileName), compose("from-root"))
 		writeStr(t, filepath.Join(root, "near", orchestrate.ComposeFileName), compose("from-near"))
 
-		cf, err := findComposeFile(root, []scanner.Project{{Path: filepath.Join(root, "near", "api")}})
+		far := filepath.Join(root, "far")
+		if err := os.MkdirAll(far, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeStr(t, filepath.Join(far, orchestrate.ComposeFileName), compose("from-far"))
+		cfs, err := findComposeFiles(root, []scanner.Project{
+			{Path: filepath.Join(root, "near", "api")},
+			{Path: filepath.Join(far, "api")},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cf.Stacks[0].Name != "from-near" {
-			t.Errorf("found %q", cf.Stacks[0].Name)
+		names := composeStackNames(cfs)
+		if len(names) != 3 {
+			t.Fatalf("findComposeFiles found %v, want root, near and far composers", names)
 		}
 	})
 
@@ -95,14 +105,14 @@ services = ["api"]
 		if err := os.MkdirAll(deep, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := findComposeFile(deep, []scanner.Project{{Path: deep}}); err == nil {
+		if _, err := findComposeFiles(deep, []scanner.Project{{Path: deep}}); err == nil {
 			t.Error("a compose was found ABOVE the root: it belongs to another workspace")
 		}
 	})
 
 	t.Run("no compose anywhere reports it", func(t *testing.T) {
 		root := t.TempDir()
-		_, err := findComposeFile(root, []scanner.Project{{Path: root}})
+		_, err := findComposeFiles(root, []scanner.Project{{Path: root}})
 		if err == nil {
 			t.Fatal("no compose must produce an error")
 		}
@@ -117,7 +127,7 @@ services = ["api"]
 	t.Run("no projects means nothing to search", func(t *testing.T) {
 		root := t.TempDir()
 		writeStr(t, filepath.Join(root, orchestrate.ComposeFileName), compose("x"))
-		if _, err := findComposeFile(root, nil); err == nil {
+		if _, err := findComposeFiles(root, nil); err == nil {
 			t.Error("no projects means no compose: the search starts from the projects")
 		}
 	})
@@ -125,10 +135,20 @@ services = ["api"]
 	t.Run("a malformed compose belongs to no one", func(t *testing.T) {
 		root := t.TempDir()
 		writeStr(t, filepath.Join(root, orchestrate.ComposeFileName), "this is not toml [[[")
-		if _, err := findComposeFile(root, []scanner.Project{{Path: root}}); err == nil {
+		if _, err := findComposeFiles(root, []scanner.Project{{Path: root}}); err == nil {
 			t.Error("a malformed compose must be rejected, not accepted as if there were no stacks")
 		}
 	})
+}
+
+func composeStackNames(cfs []*orchestrate.ComposeFile) []string {
+	var names []string
+	for _, cf := range cfs {
+		for _, st := range cf.Stacks {
+			names = append(names, st.Name)
+		}
+	}
+	return names
 }
 
 // The CWD is the contract default and config root is the explicit exception, so scanner.root wins; "~" is expanded because people write it.

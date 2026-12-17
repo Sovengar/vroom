@@ -483,13 +483,13 @@ func TestRecordStackEventPorNombreConComposeFile(t *testing.T) {
 	api := projectPath(t, m, "tienda-api")
 	web := projectPath(t, m, "tienda-web")
 
-	m.composeFile = &orchestrate.ComposeFile{Stacks: []orchestrate.Stack{{
+	m.composeFiles = []*orchestrate.ComposeFile{{Stacks: []orchestrate.Stack{{
 		Name: "shop",
 		Stages: []orchestrate.Stage{
 			{Name: "infra", Services: []string{"tienda-api"}},
 			{Name: "apps", Services: []string{"tienda-web"}},
 		},
-	}}}
+	}}}}
 
 	m.recordStackEventByName("shop", true)
 
@@ -509,13 +509,13 @@ func TestRecordStackEventDeduplicaServiciosRepetidos(t *testing.T) {
 	m, _ := newTestModel(t)
 	api := projectPath(t, m, "tienda-api")
 
-	m.composeFile = &orchestrate.ComposeFile{Stacks: []orchestrate.Stack{{
+	m.composeFiles = []*orchestrate.ComposeFile{{Stacks: []orchestrate.Stack{{
 		Name: "shop",
 		Stages: []orchestrate.Stage{
 			{Name: "a", Services: []string{"tienda-api"}},
 			{Name: "b", Services: []string{"tienda-api"}},
 		},
-	}}}
+	}}}}
 
 	m.recordStackEventByName("shop", false)
 
@@ -531,7 +531,7 @@ func TestRecordStackEventDeduplicaServiciosRepetidos(t *testing.T) {
 func TestRecordStackEventSinComposeFileNoHaceNada(t *testing.T) {
 	m, _ := newTestModel(t)
 	api := projectPath(t, m, "tienda-api")
-	m.composeFile = nil
+	m.composeFiles = nil
 
 	m.recordStackEventByName("shop", true)
 
@@ -545,10 +545,10 @@ func TestRecordStackEventNombreDesconocidoNoEscribe(t *testing.T) {
 	m, _ := newTestModel(t)
 	api := projectPath(t, m, "tienda-api")
 
-	m.composeFile = &orchestrate.ComposeFile{Stacks: []orchestrate.Stack{{
+	m.composeFiles = []*orchestrate.ComposeFile{{Stacks: []orchestrate.Stack{{
 		Name:   "shop",
 		Stages: []orchestrate.Stage{{Name: "a", Services: []string{"tienda-api"}}},
-	}}}
+	}}}}
 
 	m.recordStackEventByName("otro-stack", true)
 
