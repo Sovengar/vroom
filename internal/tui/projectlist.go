@@ -81,7 +81,38 @@ func (m Model) buildTree() []treeItem {
 	skipPrimary := ""
 	skipSecondary := ""
 
+	// Stacks look like a secondary group but are a separate concept: own code, own
+	// rendering, grouped under "Composers" without ever touching secondary_group.
+	// Each primary keeps its own Composers block right after its projects, and the
+	// header stays visible when collapsed so Enter can expand it again.
+	emittedComposers := make(map[string]bool)
+	appendComposers := func(prim string) {
+		if prim == "" || emittedComposers[prim] {
+			return
+		}
+		emittedComposers[prim] = true
+		if m.collapsed[prim] {
+			return
+		}
+		groupStacks := m.stacksForPrimary(prim)
+		if len(groupStacks) == 0 {
+			return
+		}
+		items = append(items, treeItem{kind: itemSecondary, primary: prim, secondary: composersGroup})
+		if m.collapsed[m.secondaryKey(prim, composersGroup)] {
+			return
+		}
+		for i := range groupStacks {
+			items = append(items, treeItem{kind: itemStack, primary: prim, secondary: composersGroup, stack: &groupStacks[i]})
+		}
+	}
+
+	lastPrimary := ""
 	for i, e := range visible {
+		if e.Primary != lastPrimary {
+			appendComposers(lastPrimary)
+			lastPrimary = e.Primary
+		}
 		primary, secondary := e.Primary, e.Secondary
 		if primary != "" && primaryCount[primary] < 2 {
 			primary = ""
@@ -117,6 +148,10 @@ func (m Model) buildTree() []treeItem {
 		}
 		items = append(items, m.repoBlock(e.Project, primary, secondary, children, false)...)
 	}
+	appendComposers(lastPrimary)
+	for _, s := range stacks {
+		appendComposers(s.PrimaryGroup)
+	}
 
 	synthetic := make([]string, 0, len(children))
 	for repoPath := range children {
@@ -128,44 +163,6 @@ func (m Model) buildTree() []treeItem {
 	for _, repoPath := range synthetic {
 		cp := scanner.Project{Path: repoPath, Name: filepath.Base(repoPath)}
 		items = append(items, m.repoBlock(cp, "", "", children, true)...)
-	}
-
-	// Stacks look like a secondary group but are a separate concept: own code, own rendering, grouped under "Composers" without ever touching secondary_group.
-	if len(m.composeFiles) > 0 {
-		primaries := make([]string, 0)
-		seenPrimaries := make(map[string]bool)
-		for _, e := range visible {
-			if e.Primary != "" && !seenPrimaries[e.Primary] {
-				seenPrimaries[e.Primary] = true
-				primaries = append(primaries, e.Primary)
-			}
-		}
-		for _, s := range stacks {
-			if !seenPrimaries[s.PrimaryGroup] {
-				seenPrimaries[s.PrimaryGroup] = true
-				primaries = append(primaries, s.PrimaryGroup)
-			}
-		}
-
-		for _, prim := range primaries {
-			if m.collapsed[prim] {
-				continue
-			}
-			stacks := m.stacksForPrimary(prim)
-			if len(stacks) == 0 {
-				continue
-			}
-			composersKey := m.secondaryKey(prim, composersGroup)
-			if !m.collapsed[composersKey] {
-				items = append(items, treeItem{kind: itemSecondary, primary: prim, secondary: composersGroup})
-			}
-			if m.collapsed[composersKey] {
-				continue
-			}
-			for i := range stacks {
-				items = append(items, treeItem{kind: itemStack, primary: prim, secondary: composersGroup, stack: &stacks[i]})
-			}
-		}
 	}
 
 	return items
