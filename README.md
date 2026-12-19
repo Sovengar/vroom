@@ -184,7 +184,8 @@ shows two levels of collapsible headers (e.g. `store` → `backend`/
 directories) gather under the default primary group **`Uncategorized`**;
 `secondary_group` without an explicit `primary_group` is ignored, and with only
 `primary_group` projects go directly under their header (enter toggles
-header collapse or, on a project, its innermost container).
+header collapse or, on a project, its innermost container). A category with one
+member hides its header, except `Uncategorized`, which stays visible.
 
 `commands.stop.run` is for services where killing the process group is not enough (the
 child process survives the kill, e.g. a Docker container): when pressing `s`, vroom

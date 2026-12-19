@@ -202,8 +202,8 @@ func TestNavigationCyclic(t *testing.T) {
 	if len(m.entries) != 3 {
 		t.Fatalf("expected 3 projects, got %d", len(m.entries))
 	}
-	if len(m.tree) != 4 {
-		t.Fatalf("expected 4 tree rows, got %d", len(m.tree))
+	if len(m.tree) != 5 {
+		t.Fatalf("expected 5 tree rows, got %d", len(m.tree))
 	}
 
 	m.cursor = len(m.tree) - 1
@@ -531,8 +531,8 @@ func TestEnterOnProjectTogglesInnermost(t *testing.T) {
 	if !m2.collapsed["tienda"] {
 		t.Fatal("enter on project (no secondary) should collapse its primary tienda")
 	}
-	if len(m2.tree) != 2 { // 2 rows left: the collapsed tienda header plus the ungrouped suelto.
-		t.Errorf("collapsed tree: %d rows, want 2", len(m2.tree))
+	if len(m2.tree) != 3 { // 3 rows left: Uncategorized + suelto, plus the collapsed tienda header.
+		t.Errorf("collapsed tree: %d rows, want 3", len(m2.tree))
 	}
 }
 
@@ -745,6 +745,7 @@ func TestConsoleBuffersSurviveNavigation(t *testing.T) {
 
 func TestConsoleFollowPause(t *testing.T) {
 	m, _ := newTestModel(t)
+	m = moveCursorTo(t, m, "tienda-api")
 	if !m.consoleFollow {
 		t.Fatal("follow should start active")
 	}
@@ -1316,8 +1317,8 @@ func TestGroupCollapse(t *testing.T) {
 	if !m2.collapsed["tienda"] {
 		t.Fatal("enter on group should collapse it")
 	}
-	if len(m2.tree) != 2 {
-		t.Errorf("collapsed tree: %d rows, want 2", len(m2.tree))
+	if len(m2.tree) != 3 {
+		t.Errorf("collapsed tree: %d rows, want 3", len(m2.tree))
 	}
 	if m2.cursor != gi {
 		t.Errorf("cursor = %d, want %d (header keeps its index)", m2.cursor, gi)
@@ -1341,7 +1342,7 @@ func TestGroupCollapse(t *testing.T) {
 	}
 	treeExp, _ := m3.treeLines()
 	treeExpText := strings.Join(treeExp, "\n")
-	if len(m3.tree) != 4 || !strings.Contains(treeExpText, "▾ tienda") || strings.Contains(treeExpText, "(1/2)") {
+	if len(m3.tree) != 5 || !strings.Contains(treeExpText, "▾ tienda") || strings.Contains(treeExpText, "(1/2)") {
 		t.Errorf("expanded tree should show members without count: %q", treeExpText)
 	}
 }
@@ -2193,7 +2194,7 @@ func TestFilterOpenCapturesKeys(t *testing.T) {
 	if m2.filterInput.Value() != "" {
 		t.Errorf("filter opens empty, got %q", m2.filterInput.Value())
 	}
-	if len(m2.tree) != 4 {
+	if len(m2.tree) != 5 {
 		t.Errorf("opening the filter should not alter the tree, rows = %d", len(m2.tree))
 	}
 	// The virtual cursor eats the placeholder's first letter, so the render holds "/", cursor, "ilter...".
@@ -2311,7 +2312,7 @@ func TestFilterEscInBoxClears(t *testing.T) {
 	if m4.filterText != "" {
 		t.Errorf("filterText = %q, want empty", m4.filterText)
 	}
-	if len(m4.tree) != 4 {
+	if len(m4.tree) != 5 {
 		t.Errorf("tree should be restored complete, rows = %d", len(m4.tree))
 	}
 }
@@ -2325,7 +2326,7 @@ func TestFilterEscAppliedDoesNotQuit(t *testing.T) {
 	if cmd != nil {
 		t.Error("esc with applied filter should not quit the TUI")
 	}
-	if m5.filterText != "" || len(m5.tree) != 4 {
+	if m5.filterText != "" || len(m5.tree) != 5 {
 		t.Errorf("esc should clear the filter, text=%q rows=%d", m5.filterText, len(m5.tree))
 	}
 }
@@ -2370,7 +2371,7 @@ func TestTreeRenderRespectsTreeTop(t *testing.T) {
 
 func TestFilterBarConsumesTreeLine(t *testing.T) {
 	m, _ := newTestModel(t)
-	if len(m.treeColumnLines()) != 4 {
+	if len(m.treeColumnLines()) != 5 {
 		t.Fatal("without bar the tree occupies the full height")
 	}
 	m2, _ := press(m, "/")

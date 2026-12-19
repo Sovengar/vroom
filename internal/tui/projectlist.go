@@ -114,7 +114,8 @@ func (m Model) buildTree() []treeItem {
 			lastPrimary = e.Primary
 		}
 		primary, secondary := e.Primary, e.Secondary
-		if primary != "" && primaryCount[primary] < 2 {
+		// DefaultPrimary is the catch-all bucket: it stays visible even with one member, or the uncategorized row would look inline as if the group did not exist.
+		if primary != "" && primary != group.DefaultPrimary && primaryCount[primary] < 2 {
 			primary = ""
 		}
 		if primary == "" {

@@ -351,12 +351,13 @@ func TestBareContainerWithoutWorktreesHasNoGlyph(t *testing.T) {
 	if it.hasKids {
 		t.Fatal("without worktrees must not mark children")
 	}
-	joined := strings.Join(mustTree(t, m), "\n")
-	if strings.Contains(joined, "▸") || strings.Contains(joined, "▾") {
-		t.Errorf("container without children must not show glyph: %q", joined)
+	lines := mustTree(t, m)
+	bareRow := lines[findRepo(t, m, "bare")]
+	if strings.Contains(bareRow, "▸") || strings.Contains(bareRow, "▾") {
+		t.Errorf("container without children must not show glyph: %q", bareRow)
 	}
-	if !strings.Contains(joined, "(bare)") {
-		t.Errorf("container must still show (bare): %q", joined)
+	if !strings.Contains(bareRow, "(bare)") {
+		t.Errorf("container must still show (bare): %q", bareRow)
 	}
 }
 

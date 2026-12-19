@@ -320,6 +320,21 @@ func TestBuildTreeShowsDefaultPrimaryForTwoUncategorizedProjects(t *testing.T) {
 	}
 }
 
+func TestBuildTreeShowsDefaultPrimaryForSingleUncategorizedProject(t *testing.T) {
+	m := Model{entries: []group.Entry{
+		{Primary: group.DefaultPrimary, Project: scanner.Project{Path: "/u1", Name: "u1"}},
+	}}
+	var defaultHeaders int
+	for _, it := range m.buildTree() {
+		if it.kind == itemPrimary && it.primary == group.DefaultPrimary {
+			defaultHeaders++
+		}
+	}
+	if defaultHeaders != 1 {
+		t.Errorf("default primary headers = %d, want 1 even for one uncategorized project", defaultHeaders)
+	}
+}
+
 func TestFilterMatchMatchesDefaultPrimary(t *testing.T) {
 	if !filterMatch(scanner.Project{Name: "suelto"}, group.DefaultPrimary) {
 		t.Error("an uncategorized project must match the default group name shown in the tree")

@@ -211,8 +211,8 @@ staging guarantees infrastructure is up before the services that need it.
   collapsible headers; projects without `primary_group` (including unconfigured
   directories) gather under the default primary group **`Uncategorized`**.
   `secondary_group` without an explicit `primary_group` stays ignored. A
-  category with only one member hides its header and shows the project directly
-  under its parent. Collapsed state **persists** across sessions
+  category with only one member hides its header (except `Uncategorized`, which
+  stays visible) and shows the project directly under its parent. Collapsed state **persists** across sessions
   (`collapsed.json`). A group header shows `group (running/total)`.
 - **`/`** opens a live filter over names *and* group names (case-insensitive):
   `enter` applies and closes, `esc` clears and closes (and only quits when there

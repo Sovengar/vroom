@@ -739,6 +739,7 @@ func TestSizeAskPromptSizesTextareaForScreen(t *testing.T) {
 func TestPickerKeyNavigatesAndEnterLaunchesChosenItem(t *testing.T) {
 	base := func() Model {
 		m := newStackModel(t)
+		m = moveCursorTo(t, m, "tienda-web")
 		m.pickerItems = []pickerItem{
 			{Name: "build", Description: "builds"},
 			{Name: "test", Description: "the tests"},

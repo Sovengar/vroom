@@ -44,7 +44,7 @@ Keys: `[ask]` (launcher/direction/target/prompt/agents), `[scanner]` (`root`, `d
 Projects without `primary_group` (including unconfigured directories) gather
 under the default primary group `Uncategorized`; `secondary_group` without an
 explicit `primary_group` is ignored. A category with only one member hides its
-header; the project appears directly under its parent.
+header (except `Uncategorized`); the project appears directly under its parent.
 
 ## Stack Rule
 
