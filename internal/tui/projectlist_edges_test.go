@@ -300,3 +300,28 @@ func manifestGroup(primary, secondary string) *manifest.Manifest {
 		SecondaryGroup: secondary,
 	}
 }
+
+func TestBuildTreeShowsDefaultPrimaryForTwoUncategorizedProjects(t *testing.T) {
+	project := func(path, name string) scanner.Project {
+		return scanner.Project{Path: path, Name: name}
+	}
+	m := Model{entries: []group.Entry{
+		{Primary: group.DefaultPrimary, Project: project("/u1", "u1")},
+		{Primary: group.DefaultPrimary, Project: project("/u2", "u2")},
+	}}
+	var defaultHeaders int
+	for _, it := range m.buildTree() {
+		if it.kind == itemPrimary && it.primary == group.DefaultPrimary {
+			defaultHeaders++
+		}
+	}
+	if defaultHeaders != 1 {
+		t.Errorf("default primary headers = %d, want 1 for two uncategorized projects", defaultHeaders)
+	}
+}
+
+func TestFilterMatchMatchesDefaultPrimary(t *testing.T) {
+	if !filterMatch(scanner.Project{Name: "suelto"}, group.DefaultPrimary) {
+		t.Error("an uncategorized project must match the default group name shown in the tree")
+	}
+}

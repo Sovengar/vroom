@@ -180,7 +180,9 @@ longer parse: the error names their new location, there is no alias.
 
 Grouping is hierarchical: with `primary_group` + `secondary_group` the TUI
 shows two levels of collapsible headers (e.g. `store` → `backend`/
-`frontend`); `secondary_group` without `primary_group` is ignored, and with only
+`frontend`). Projects without `primary_group` (including unconfigured
+directories) gather under the default primary group **`Uncategorized`**;
+`secondary_group` without an explicit `primary_group` is ignored, and with only
 `primary_group` projects go directly under their header (enter toggles
 header collapse or, on a project, its innermost container).
 

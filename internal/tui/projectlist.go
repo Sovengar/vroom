@@ -397,7 +397,11 @@ func filterMatch(p scanner.Project, q string) bool {
 	if strings.Contains(strings.ToLower(p.Name), q) {
 		return true
 	}
-	if strings.Contains(strings.ToLower(group.PrimaryOf(p)), q) {
+	primary := group.PrimaryOf(p)
+	if primary == "" {
+		primary = group.DefaultPrimary
+	}
+	if strings.Contains(strings.ToLower(primary), q) {
 		return true
 	}
 	return strings.Contains(strings.ToLower(group.SecondaryOf(p)), q)

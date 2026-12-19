@@ -43,8 +43,8 @@ func TestArrangeSamePrimaryTogether(t *testing.T) {
 	if got := names(entries); got != "api-go,api-java,web-frontend" {
 		t.Errorf("order = %q", got)
 	}
-	if entries[0].Primary != "" || entries[0].Secondary != "" {
-		t.Errorf("api-go must have no groups, got %+v", entries[0])
+	if entries[0].Primary != DefaultPrimary || entries[0].Secondary != "" {
+		t.Errorf("api-go must have the default primary and no secondary, got %+v", entries[0])
 	}
 	if entries[1].Primary != "shop" || entries[2].Primary != "shop" {
 		t.Errorf("shop members badly grouped: %+v %+v", entries[1], entries[2])
@@ -53,16 +53,16 @@ func TestArrangeSamePrimaryTogether(t *testing.T) {
 		t.Errorf("without secondary there must be no Secondary: %+v %+v", entries[1], entries[2])
 	}
 
+	if !IsPrimaryHeader(entries, 0) {
+		t.Error("api-go must open the default primary block")
+	}
 	if !IsPrimaryHeader(entries, 1) {
 		t.Error("api-java must open the shop block")
 	}
 	if IsPrimaryHeader(entries, 2) {
 		t.Error("web-frontend is not a header (same primary as the previous)")
 	}
-	if IsPrimaryHeader(entries, 0) {
-		t.Error("api-go without primary must not be a header")
-	}
-	if IsSecondaryHeader(entries, 1) {
+	if IsSecondaryHeader(entries, 0) || IsSecondaryHeader(entries, 1) || IsSecondaryHeader(entries, 2) {
 		t.Error("without secondary there must be no secondary header")
 	}
 }
@@ -85,8 +85,8 @@ func TestArrangePrimaryInsertedAfterFirstSeen(t *testing.T) {
 	b := proj("b", "g1", "")
 
 	entries := Arrange([]scanner.Project{x, a, y, b})
-	if got := names(entries); got != "x,a,b,y" {
-		t.Errorf("order = %q, want x,a,b,y", got)
+	if got := names(entries); got != "x,y,a,b" {
+		t.Errorf("order = %q, want x,y,a,b", got)
 	}
 }
 
@@ -114,13 +114,13 @@ func TestArrangeInterleavedPrimariesSingleBlock(t *testing.T) {
 		}
 		seen[e.Primary] = true
 	}
-	for _, g := range []string{"backend", "frontend", "infra"} {
+	for _, g := range []string{"backend", "frontend", DefaultPrimary, "infra"} {
 		if !seen[g] {
 			t.Errorf("primary %q has no header", g)
 		}
 	}
 
-	if got := names(entries); got != "b1,b2,b3,b4,b5,b6,f1,f2,f3,f4,f5,solo,infra1,solo2" {
+	if got := names(entries); got != "b1,b2,b3,b4,b5,b6,f1,f2,f3,f4,f5,solo,solo2,infra1" {
 		t.Errorf("order = %q", got)
 	}
 }
@@ -138,12 +138,12 @@ func TestArrangeNestedBlocksContiguous(t *testing.T) {
 	if entries[0].Secondary != "backend" || entries[1].Secondary != "backend" || entries[2].Secondary != "infra" {
 		t.Errorf("secondaries badly assigned: %+v %+v %+v", entries[0], entries[1], entries[2])
 	}
-	if entries[3].Primary != "" {
-		t.Errorf("b must go inline without groups, got %+v", entries[3])
+	if entries[3].Primary != DefaultPrimary || entries[3].Secondary != "" {
+		t.Errorf("b must go under the default primary, got %+v", entries[3])
 	}
 
-	if !IsPrimaryHeader(entries, 0) || IsPrimaryHeader(entries, 1) || IsPrimaryHeader(entries, 2) || IsPrimaryHeader(entries, 3) {
-		t.Error("only a must open the vsocial block")
+	if !IsPrimaryHeader(entries, 0) || IsPrimaryHeader(entries, 1) || IsPrimaryHeader(entries, 2) || !IsPrimaryHeader(entries, 3) {
+		t.Error("only a and b must open their primary blocks")
 	}
 	if !IsSecondaryHeader(entries, 0) || IsSecondaryHeader(entries, 1) || !IsSecondaryHeader(entries, 2) || IsSecondaryHeader(entries, 3) {
 		t.Errorf("secondary headers expected at 0 and 2: %v %v %v %v",
@@ -198,11 +198,36 @@ func TestArrangeSecondaryWithoutPrimaryIgnored(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("len = %d, want 1", len(entries))
 	}
-	if entries[0].Primary != "" || entries[0].Secondary != "" {
-		t.Errorf("secondary without primary must be discarded, got %+v", entries[0])
+	if entries[0].Primary != DefaultPrimary || entries[0].Secondary != "" {
+		t.Errorf("secondary without primary must be discarded and fall under the default primary, got %+v", entries[0])
 	}
-	if IsSecondaryHeader(entries, 0) || IsPrimaryHeader(entries, 0) {
-		t.Error("the inline row must not be a header of any level")
+	if IsSecondaryHeader(entries, 0) || !IsPrimaryHeader(entries, 0) {
+		t.Error("the entry must open only the default primary header")
+	}
+}
+
+func TestArrangeDefaultPrimaryGroupsAllUncategorized(t *testing.T) {
+	u1 := proj("u1", "", "")
+	g1 := proj("g1", "shop", "")
+	u2 := proj("u2", "", "")
+	u3 := proj("u3", "", "backend")
+	g2 := proj("g2", "shop", "")
+	u4 := proj("u4", "", "")
+
+	entries := Arrange([]scanner.Project{u1, g1, u2, u3, g2, u4})
+	if got := names(entries); got != "u1,u2,u3,u4,g1,g2" {
+		t.Fatalf("order = %q, want u1,u2,u3,u4,g1,g2", got)
+	}
+	for i := 0; i < 4; i++ {
+		if entries[i].Primary != DefaultPrimary || entries[i].Secondary != "" {
+			t.Errorf("entry %d must be in the default primary without secondary, got %+v", i, entries[i])
+		}
+		if got := IsPrimaryHeader(entries, i); got != (i == 0) {
+			t.Errorf("default primary header at %d = %v, want %v", i, got, i == 0)
+		}
+	}
+	if !IsPrimaryHeader(entries, 4) {
+		t.Error("shop must open a header after the default group")
 	}
 }
 
