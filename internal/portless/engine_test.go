@@ -2,8 +2,10 @@ package portless
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"vroom/internal/proxy"
@@ -12,6 +14,12 @@ import (
 func TestEngineLifecycleReadsProxyPort(t *testing.T) {
 	dir := t.TempDir()
 	portFile := filepath.Join(dir, "proxy.port")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
 	starts := 0
 	c := New(
 		WithBinary("/fake/portless"),
@@ -19,7 +27,7 @@ func TestEngineLifecycleReadsProxyPort(t *testing.T) {
 		WithExec(func(_ context.Context, _ string, args ...string) (string, int, error) {
 			if len(args) >= 2 && args[0] == "proxy" && args[1] == "start" {
 				starts++
-				if err := os.WriteFile(portFile, []byte("1355\n"), 0o644); err != nil {
+				if err := os.WriteFile(portFile, []byte(strconv.Itoa(port)+"\n"), 0o644); err != nil {
 					return "", 1, err
 				}
 			}
@@ -38,9 +46,20 @@ func TestEngineLifecycleReadsProxyPort(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	got := c.Status(context.Background())
-	if got.State != proxy.EngineRunning || !got.Running || got.Port != 1355 {
-		t.Errorf("running status = %+v, want running on 1355", got)
+	if got.State != proxy.EngineRunning || !got.Running || got.Port != port {
+		t.Errorf("running status = %+v, want running on %d", got, port)
 	}
+	// A dead proxy can leave proxy.port behind; the status must not trust it without a live listener.
+	ln.Close()
+	stale := c.Status(context.Background())
+	if stale.State != proxy.EngineStopped || stale.Running {
+		t.Errorf("stale proxy.port status = %+v, want stopped", stale)
+	}
+	ln, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("relisten: %v", err)
+	}
+	defer ln.Close()
 	if err := c.Stop(context.Background()); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}

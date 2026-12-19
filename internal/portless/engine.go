@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"time"
 
 	"vroom/internal/proxy"
@@ -12,14 +14,14 @@ import (
 // Name identifies the adapter in config and in the TUI status.
 func (c *Client) Name() string { return "portless" }
 
-// Status reads the binary presence and proxy.port; it never assumes a fixed port and never starts anything.
+// Status reads the binary presence, proxy.port and whether that port actually accepts connections; a stale file left by a dead proxy must not read as running.
 func (c *Client) Status(ctx context.Context) proxy.EngineStatus {
 	st := proxy.EngineStatus{Engine: c.Name(), State: proxy.EngineUnavailable, Reason: ReasonPortlessMissing}
 	if !c.HasBinary() {
 		return st
 	}
 	st.Available = true
-	if port, err := c.ProxyPort(); err == nil && port > 0 {
+	if port, err := c.ProxyPort(); err == nil && port > 0 && c.proxyReachable(port) {
 		st.State = proxy.EngineRunning
 		st.Running = true
 		st.Port = port
@@ -28,6 +30,16 @@ func (c *Client) Status(ctx context.Context) proxy.EngineStatus {
 	st.State = proxy.EngineStopped
 	st.Reason = ReasonProxyNotRunning
 	return st
+}
+
+// proxyReachable bounds the probe so a stale proxy.port pointing at a black-holed port cannot stall the TUI tick.
+func (c *Client) proxyReachable(port int) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), min(c.timeout, 500*time.Millisecond))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 // Start launches the adapter's proxy daemon. The command is argv, never a shell string.
@@ -55,7 +67,7 @@ func (c *Client) Start(ctx context.Context) error {
 	if c.verifyWait > 0 {
 		deadline := time.Now().Add(min(c.verifyWait, time.Second))
 		for time.Now().Before(deadline) {
-			if port, err := c.ProxyPort(); err == nil && port > 0 {
+			if port, err := c.ProxyPort(); err == nil && port > 0 && c.proxyReachable(port) {
 				return nil
 			}
 			if runCtx.Err() != nil {
